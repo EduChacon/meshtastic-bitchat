@@ -151,8 +151,9 @@ class BitchatBridgeModule : public MeshModule, private concurrency::OSThread
     uint32_t bootId = 0, sequence = 0, lastBudget = 0;
     uint32_t tokens = 0;
     uint64_t lastOriginTimestamp = 0, peerClockUtc = 0, clockFloor = 0;
-    uint32_t peerClockAt = 0, clockSavedAt = 0;
-    bool clockSaved = false;
+    uint32_t peerClockAt = 0, clockSavedAt = 0, clockLoweredAt = 0;
+    // clockFloor was lowered in memory and waits to be written (see keepClock()).
+    bool clockSaved = false, floorPending = false;
     // The time each Bluetooth link's phone gave lately: one link, one vote, so one device cannot carry the clock
     // off against the phones next to it.
     struct PhoneTime {
@@ -222,7 +223,7 @@ class BitchatBridgeModule : public MeshModule, private concurrency::OSThread
             // Confirmations and requests for missing parts, sent before anything else; `to` is a node for
             // an ack sent as a direct message.
             bitchat::BoundedQueue<PayItem, 3> control;
-            // Payment messages answered lately, by the hash of the frame as it came.
+            // Payments answered lately, by their number and the hash of their message without the TTL.
             static constexpr size_t ANSWERED = 8;
             bitchat::DedupCache<ANSWERED> answered;
         };

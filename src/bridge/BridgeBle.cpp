@@ -17,7 +17,7 @@ namespace bitchat
 static constexpr const char *SERVICE_UUID = "F47B5E2D-4A9E-4C5A-9B3F-8E1D2C3A4B5C";
 static constexpr const char *CHAR_UUID = "A1B2C3D4-E5F6-4A5B-8C9D-0E1F2A3B4C5D";
 static constexpr const char *MESHTASTIC_UUID = "6ba1b218-15a8-461f-9fa8-5dcae273eafd";
-static constexpr size_t LINKS = 3;
+static constexpr size_t LINKS = BLE_PLACES;
 // Links the host stack holds at once (NimBLE-Arduino 1.4: 3; the nRF52 build sets 2). One of them always stays for
 // the Meshtastic app: Bitchat phones get the others.
 #ifndef BITCHAT_STACK_LINKS

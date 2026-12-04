@@ -71,6 +71,9 @@ with tempfile.TemporaryDirectory(prefix="bridge-defaults-") as directory:
             "-I" + str(work),
             "-I" + str(root / "src"),
             str(root / "test/test_bitchat_bridge/test_defaults.cpp"),
+            # The note read back at start is cleaned as a new one is.
+            str(root / "src/bridge/BridgeText.cpp"),
+            str(root / "src/bridge/BridgeCodec.cpp"),
             "-o",
             str(binary),
         ],

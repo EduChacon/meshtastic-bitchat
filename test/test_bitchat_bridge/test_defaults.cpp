@@ -1,4 +1,5 @@
 #include "bridge/BridgeDefaults.h"
+#include "bridge/BridgeText.h"
 #include <algorithm>
 #include <cassert>
 #include <cstdio>

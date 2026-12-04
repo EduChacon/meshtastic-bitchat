@@ -34,6 +34,8 @@ static constexpr uint64_t CLOCK_FLOOR_MAX = (uint64_t(BUILD_EPOCH) + 10ULL * 365
 #else
 static constexpr uint64_t CLOCK_FLOOR_MAX = UINT64_MAX;
 #endif
+// A floor lowered again within this time is written when it runs out (see keepClock()).
+static constexpr uint32_t FLOOR_LOWERED_MS = 10UL * 60 * 1000;
 static constexpr uint32_t NOTE_EVERY_MS = 12UL * 3600 * 1000;
 static constexpr uint32_t SOS_EVERY_MS = 300000;
 static constexpr uint32_t NOTE_CHANGE_MS = 600000;
@@ -90,6 +92,14 @@ BitchatBridgeModule::BitchatBridgeModule() : MeshModule("bitchat"), OSThread("bi
         note.author[sizeof(note.author) - 1] = 0;
         note.text[sizeof(note.text) - 1] = 0;
         note.portuguese = note.portuguese != 0;
+        // A note kept by an older version may hold line separators it let through: cleaned as a new one is.
+        const Note kept = note;
+        if (!cleanText({reinterpret_cast<const uint8_t *>(kept.text), strlen(kept.text)}, note.text, sizeof(note.text),
+                       sizeof(note.text) - 1))
+            note = Note{};
+        else
+            cleanText({reinterpret_cast<const uint8_t *>(kept.author), strlen(kept.author)}, note.author, sizeof(note.author),
+                      sizeof(note.author) - 1);
     } else {
         note = Note{};
     }
@@ -181,20 +191,40 @@ void BitchatBridgeModule::adoptPeerClock(Bytes frame, const Packet &packet, uint
 void BitchatBridgeModule::keepClock(uint32_t now)
 {
     const uint64_t trusted = trustedUtc();
-    // A trusted time behind the floor (a wrong one was kept: a GPS ahead, corrected since) is written at once, so a
-    // power cut cannot bring the wrong floor back. The floor only rises once an hour, so this writes rarely.
-    const bool behind = trusted && trusted < clockFloor;
-    if (trusted ? (clockSaved && !behind && Throttle::isWithinTimespanMsAt(clockSavedAt, 3600000, now))
-                : (!peerClockUtc || Throttle::isWithinTimespanMsAt(peerClockAt, 3600000, now)))
-        return;
-    if (trusted) {
-        // Only a trusted time moves the floor kept across restarts, up to the limit; a phone could otherwise lock the
-        // bridge in the future. The first trusted time after a start replaces it, and so does a lower one.
+    const auto writeFloor = [this] {
+        if (storageReady)
+            storage.putBytes("clock", &clockFloor, sizeof(clockFloor));
+        floorPending = false;
+    };
+    // Only a trusted time moves the floor kept across restarts, up to the limit; a phone could otherwise lock the
+    // bridge in the future. A trusted time behind the floor (a wrong one was kept: a GPS ahead, corrected since)
+    // lowers it at once, and is written at once, so a power cut cannot bring the wrong floor back; a time that keeps
+    // stepping back is written once in ten minutes at most (the floor in memory follows it at once).
+    if (trusted && trusted < clockFloor) {
         clockFloor = std::min(trusted, CLOCK_FLOOR_MAX);
         clockSaved = true;
         clockSavedAt = now;
-        if (storageReady)
-            storage.putBytes("clock", &clockFloor, sizeof(clockFloor));
+        if (clockLoweredAt && Throttle::isWithinTimespanMsAt(clockLoweredAt, FLOOR_LOWERED_MS, now)) {
+            floorPending = true;
+            return;
+        }
+        clockLoweredAt = now ? now : 1;
+        writeFloor();
+        return;
+    }
+    if (floorPending && (!clockLoweredAt || !Throttle::isWithinTimespanMsAt(clockLoweredAt, FLOOR_LOWERED_MS, now))) {
+        clockLoweredAt = now ? now : 1;
+        writeFloor();
+    }
+    // Else it rises once an hour, so this writes rarely. The first trusted time after a start replaces it.
+    if (trusted ? (clockSaved && Throttle::isWithinTimespanMsAt(clockSavedAt, 3600000, now))
+                : (!peerClockUtc || Throttle::isWithinTimespanMsAt(peerClockAt, 3600000, now)))
+        return;
+    if (trusted) {
+        clockFloor = std::min(trusted, CLOCK_FLOOR_MAX);
+        clockSaved = true;
+        clockSavedAt = now;
+        writeFloor();
     } else {
         peerClockUtc += uint32_t(now - peerClockAt);
         peerClockAt = now;
@@ -596,6 +626,8 @@ void BitchatBridgeModule::closeWindows(uint32_t now)
         noteChanged = false;
     if (rangeTest.answered && !Throttle::isWithinTimespanMsAt(rangeTest.answeredAt, TEST_WAIT_MS, now))
         rangeTest.answered = false;
+    if (clockLoweredAt && !Throttle::isWithinTimespanMsAt(clockLoweredAt, FLOOR_LOWERED_MS, now))
+        clockLoweredAt = 0;
     if (!runtime)
         return;
     // The phones given the note (again after 12 h) and the names heard on LoRa (listed for 6 h).
@@ -605,6 +637,12 @@ void BitchatBridgeModule::closeWindows(uint32_t now)
     for (auto &entry : runtime->heard)
         if (entry.used && !Throttle::isWithinTimespanMsAt(entry.at, uint32_t(HISTORY_MS), now))
             entry = {};
+    // A phone heard on its own link keeps its keys for some minutes, and then not again 49.7 days on.
+    if (runtime->peers)
+        for (size_t i = 0; i < PeerTable::CAPACITY; ++i)
+            if (Peer *peer = runtime->peers->slot(i))
+                if (peer->directAt && !Throttle::isWithinTimespanMsAt(peer->directAt, PeerTable::DIRECT_MS, now))
+                    peer->directAt = 0;
 }
 
 void BitchatBridgeModule::openNativeWindow()
@@ -1814,6 +1852,10 @@ bool BitchatBridgeModule::handleFrame(Bytes frame, uint16_t source, bool fromTun
         result = Result::Duplicate;
     // Each Bluetooth place has its own share of new frames, kept when a phone reconnects: one device cannot push
     // everyone else's frames out of the cache. A share is drawn only by a frame that is taken.
+    static_assert(std::tuple_size<decltype(Runtime::linkShares)>::value >= BLE_PLACES &&
+                      std::tuple_size<decltype(Runtime::opaqueShares)>::value > BLE_PLACES &&
+                      std::tuple_size<decltype(Peer::claims)>::value > BLE_PLACES,
+                  "a share for each Bluetooth place, and one more for the tunnel where it has one");
     auto *share = !fromTunnel && slot < runtime->linkShares.size() ? &runtime->linkShares[slot] : nullptr;
     if (result == Result::Ok && share && !share->available(now, LINK_BURST, LINK_REFILL_MS))
         result = Result::Full;
@@ -2074,12 +2116,17 @@ ProcessMessage BitchatBridgeModule::accept(const meshtastic_MeshPacket &packet)
     if (!settings.enabled || !runtime || !wasActive || !storageReady || !identityReady || !utc())
         return ProcessMessage::CONTINUE;
     refreshChannels();
-    // The other bridge carried the text of a phone here: the standby is real.
+    // The other bridge carried the text of a phone here: the standby is real. Looked for with line breaks made spaces
+    // on both sides, as an older bridge sends them as they are.
     if (standbyCheck && textReady && packet.channel == settings.textChannel &&
-        packet.decoded.portnum == meshtastic_PortNum_TEXT_MESSAGE_APP && standbyBodySize &&
-        std::search(payload.data, payload.data + payload.size, standbyBody.begin(), standbyBody.begin() + standbyBodySize) !=
-            payload.data + payload.size)
-        standbyCheck = false;
+        packet.decoded.portnum == meshtastic_PortNum_TEXT_MESSAGE_APP && standbyBodySize) {
+        char heard[sizeof(packet.decoded.payload.bytes)];
+        const size_t size = std::min(payload.size, sizeof(heard));
+        std::memcpy(heard, payload.data, size);
+        plainLine(heard, size);
+        if (std::search(heard, heard + size, standbyBody.begin(), standbyBody.begin() + standbyBodySize) != heard + size)
+            standbyCheck = false;
+    }
     if (textReady && !textConflict && !textGuard() && packet.channel == settings.textChannel &&
         packet.decoded.portnum == meshtastic_PortNum_TEXT_MESSAGE_APP) {
         const NodeNum from = getFrom(&packet);

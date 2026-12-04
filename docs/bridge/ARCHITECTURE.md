@@ -151,7 +151,7 @@ Notas da tabela:
    chega, e não a cota do telefone que ele nomeia, que é a que leva ao LoRa o texto assinado desse
    telefone. Os frames da
    própria ponte ficam fora do cache, e ela assina o próprio anúncio no máximo uma vez a cada 5 s.
-   Limite conhecido: duas conexões no máximo da cota enchem o cache em menos de 250 s, e um frame
+   Limite conhecido: uma conexão só, no máximo da cota, enche o cache em cerca de 100 s, e um frame
    capturado ainda dentro da janela pode voltar (efeitos em [segurança](SECURITY.md)).
 3. O aplicativo comprime o texto de 100 bytes ou mais. A ponte o lê descomprimido, até o que três
    mensagens LoRa levam, antes de tudo o que olha o texto (comandos, prefixos, token, espera,

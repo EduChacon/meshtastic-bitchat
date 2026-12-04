@@ -703,10 +703,20 @@ void BitchatBridgeModule::directFromLoRa(uint32_t from, Bytes text, bool pkiEncr
     PeerId target{};
     bool found = false;
     if (text.data[0] == '@') {
-        // Phones on this radio's Bluetooth side only. The longest name wins; two phones it could be, none.
+        // Phones on this radio's Bluetooth side only. The longest name wins; two phones it could be, none. Nor
+        // does it win when only a phone with a shorter name that fits wrote to this node lately: a phone named
+        // "Teca oi" gets no answer meant for Teca.
         const Bytes rest{text.data + 1, text.size - 1};
+        const auto wrote = [&](const PeerId &id) {
+            if (runtime->privates)
+                for (const auto &entry : runtime->privates->conversations)
+                    if (entry.used && entry.node == from && entry.peer == id &&
+                        Throttle::isWithinTimespanMsAt(entry.at, CONVERSATION_MS, now))
+                        return true;
+            return false;
+        };
         size_t bestSize = 0;
-        bool tie = false;
+        bool tie = false, bestWrote = false, shorterWrote = false;
         for (size_t i = 0; i < PeerTable::CAPACITY; ++i) {
             const Peer *peer = runtime->peers->slot(i);
             if (!peer || peer->announcement.gateway || !peer->localAt)
@@ -722,15 +732,23 @@ void BitchatBridgeModule::directFromLoRa(uint32_t from, Bytes text, bool pkiEncr
                 size = nickSize;
             if (!size)
                 continue;
+            const bool hasWritten = wrote(peer->id);
             if (size > bestSize) {
+                shorterWrote = shorterWrote || bestWrote;
                 bestSize = size;
                 target = peer->id;
-                // A nickname two phones share names neither: the label with the end of the ID is needed.
+                bestWrote = hasWritten;
+                // A nickname two phones share names neither: the label with the start of the ID is needed.
                 tie = shared && size == nickSize && labelSize != nickSize;
             } else if (size == bestSize && peer->id != target) {
                 tie = true;
+                bestWrote = bestWrote || hasWritten;
+            } else if (size < bestSize) {
+                shorterWrote = shorterWrote || hasWritten;
             }
         }
+        if (bestSize && shorterWrote && !bestWrote)
+            tie = true;
         if (bestSize && !tie) {
             text = afterName(rest, bestSize);
             found = true;

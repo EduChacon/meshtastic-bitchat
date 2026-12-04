@@ -155,6 +155,8 @@ class PeerTable
     static constexpr uint32_t DIRECT_MS = 180000;
     // Identities that count as direct on one link: its phone, and the next one that takes the link number over.
     static constexpr size_t LINK_IDENTITIES = 2;
+    // Identities direct on one link number within DIRECT_MS, over all the connections that had it.
+    static constexpr size_t LINK_RECENT = 4;
     // `link`: the Bluetooth link a phone announced itself on directly, else NO_LINK (LoRa, relayed by phones). At
     // most LINK_IDENTITIES count as direct on one link; the others are kept as if relayed. `openedAt`: millis() when
     // the connection now on that link opened (0: unknown); identities announced on it before then are not counted.

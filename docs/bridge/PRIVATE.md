@@ -74,8 +74,11 @@ uma reação ("tapback"). Vai à conversa privada como `[MT nome] texto` (`nome#
 o mesmo nome) em dois casos:
    - começa com `@apelido` de um telefone que se apresentou a este rádio pelo Bluetooth (não um telefone
      conhecido pelo túnel nem outra ponte); se dois telefones usam o mesmo apelido, só vale a forma com o
-     fim do ID, `@apelido#xxxx`, como aparece no chat; com dois iguais e sem ela, a mensagem não vai a
-     nenhum;
+     começo do ID, `@apelido#xxxx`, como aparece no chat; com dois iguais e sem ela, a mensagem não vai a
+     nenhum. Quando mais de um apelido cabe no começo do texto (`@bia oi tudo bem` serve a `bia` e a
+     `bia oi`), vale o mais longo, salvo se só um telefone de apelido mais curto escreveu àquele nó nos
+     últimos 30 minutos: aí a mensagem não vai a nenhum, para que um telefone chamado `bia oi` não leia
+     a resposta feita para `bia`;
    - sem `@`, responde (`Responder` no aplicativo Meshtastic, que leva o número da mensagem
      respondida) a uma das duas últimas mensagens que o telefone mandou àquele nó, nos últimos 30
      minutos. A conversa com um nó fica com o último telefone que lhe escreveu: as respostas às

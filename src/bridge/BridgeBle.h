@@ -8,6 +8,8 @@ class NimBLEServer;
 namespace bitchat
 {
 constexpr uint16_t NO_LINK = 0xffff;
+// The Bluetooth places a phone may come through: BleInput::slot is below it (or 0xff).
+constexpr size_t BLE_PLACES = 3;
 struct BleInput {
     Frame frame;
     uint16_t link = NO_LINK;

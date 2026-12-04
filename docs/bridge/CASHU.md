@@ -38,13 +38,21 @@ chave dela; a conferida vale mais. As chaves vêm das informações de nó ("Nod
 trocam sozinhos. A conferência prova qual nó respondeu, não que ele seja a ponte certa: confira se
 o nome é o da ponte de quem recebe. Uma recusa (partes que não formam um pagamento válido) só vai
 como mensagem direta, a um nó cuja chave a ponte conhece, e no máximo uma por minuto: qualquer um no
-canal pode mandar partes, e elas não podem gastar o tempo de ar da ponte. Todas as respostas
+canal pode mandar partes, e as recusas não podem gastar o tempo de ar da ponte. Todas as respostas
 (entregue, sem telefones, atrasado, recusa) saem de um orçamento só: três seguidas, depois uma por
-minuto. A mesma mensagem ouvida de novo em 250 s não recebe outra resposta nem gasta esse orçamento.
-Um pagamento que chega tarde demais para os celulares só é anunciado como atrasado quando as duas
-assinaturas de quem paga conferem e o token passa pelas mesmas regras de um pagamento em tempo;
-senão, recebe a recusa. As respostas passam à frente do texto que espera o LoRa, mas no máximo duas
-seguidas.
+minuto. O mesmo pagamento (mesmo número e mesma mensagem, também quando chega repassado com outro
+TTL) ouvido de novo em 250 s não recebe outra resposta nem gasta esse orçamento. A mesma mensagem com
+outro número de pagamento é respondida à parte, para que uma cópia mandada antes com um número
+alheio não tome a resposta do pagamento verdadeiro. Um pagamento que chega tarde demais para os
+celulares só é anunciado como atrasado quando as duas assinaturas de quem paga conferem e o token
+passa pelas mesmas regras de um pagamento em tempo; senão, recebe a recusa. As respostas passam à
+frente do texto que espera o LoRa, mas no máximo duas seguidas.
+
+Limite conhecido: os pedidos das partes que faltam não têm esse orçamento. Uma parte avulsa, de
+qualquer nó, abre um pagamento à espera (há dois lugares), e a ponte pede o que falta até duas vezes
+por pagamento, depois de 12 s sem partes novas. Esses pedidos entram na conta de tempo de ar da
+ponte (10%), mas quem manda partes falsas sem parar a faz gastar parte dessa conta com eles, e o
+texto da ponte pode atrasar: no ensaio, uma parte falsa a cada 13 s levou a 20 pedidos em 160 s.
 
 c) **Pontes MeshCore e Meshtastic não trocam pagamentos entre si**: são redes de rádio
 diferentes. Duas pontes Meshtastic, ou duas MeshCore, sim.

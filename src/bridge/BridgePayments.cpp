@@ -466,9 +466,18 @@ void BitchatBridgeModule::deliverPayment(const PayHeard &heard, uint32_t from)
     uint64_t amount = 0;
     char unit[13] = "sat", payer[LABEL_LIMIT + 1] = "";
     PayOutcome outcome = checkPayment(heard, amount, unit, sizeof(unit), payer, sizeof(payer));
-    // The message as it came, to answer it once (below): taken now, as forget() clears the parts.
+    // The payment, to answer it once (below): its number and its message without what relays change (the TTL),
+    // taken now, as forget() clears the parts.
     Digest answerId;
-    crypto.hash(heard.message, answerId);
+    {
+        Digest messageKey;
+        if (packetDigest(crypto, heard.message, messageKey) != Result::Ok)
+            crypto.hash(heard.message, messageKey);
+        uint8_t material[4 + 32];
+        write32(material, heard.id);
+        std::copy(messageKey.begin(), messageKey.end(), material + 4);
+        crypto.hash({material, sizeof(material)}, answerId);
+    }
     Digest announceId, messageId;
     if (outcome == PayOutcome::Delivered && (packetDigest(crypto, heard.announce, announceId) != Result::Ok ||
                                              packetDigest(crypto, heard.message, messageId) != Result::Ok))
@@ -510,9 +519,11 @@ void BitchatBridgeModule::deliverPayment(const PayHeard &heard, uint32_t from)
         reject(Result::Full);
         return;
     }
-    // A message is answered once: a copy heard again (its parts later, or under another payment number) gets nothing
-    // and spends nothing. Every answer, whatever it says, draws on one budget, three in a row and then one a minute:
-    // anyone can sign a payment of their own, or replay one heard on the channel.
+    // A payment is answered once: a copy heard again (its parts later, or relayed with another TTL) gets nothing and
+    // spends nothing. The same message under another payment number is answered on its own, so that a copy sent first
+    // under a number of someone else's cannot take the real payment's answer. Every answer, whatever it says, draws
+    // on one budget, three in a row and then one a minute: anyone can sign a payment of their own, or replay one
+    // heard on the channel.
     static_assert(PAY_ANSWER_BURST + DEDUP_MS / PAY_ANSWER_MS + 1 <= Runtime::PayState::ANSWERED,
                   "every message answered within the cache time stays known");
     if (runtime->pay->answered.contains(answerId, now, DEDUP_MS) || !payAnswers.available(now, PAY_ANSWER_BURST, PAY_ANSWER_MS) ||

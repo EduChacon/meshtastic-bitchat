@@ -99,14 +99,19 @@ Result PeerTable::announce(Crypto &crypto, Bytes frame, uint64_t nowUtc, uint32_
     existing->seenAt = now;
     // Direct only for a phone on its own link, and only a few per link: one device announcing many identities
     // over its link gets no more protected places than a phone. Only identities announced since the connection now
-    // on the link opened count: a handle number is reused once a phone leaves, and the identities of the device
-    // that held it before must not keep the next phone out.
+    // on the link opened count against LINK_IDENTITIES: a handle number is reused once a phone leaves, and the
+    // identities of the device that held it before must not keep the next phone out. A device may also connect
+    // again and again, with new identities each time and its old ones (an old one counts as a new one on the new
+    // connection): a link number holds at most LINK_RECENT within DIRECT_MS.
     if (link != 0xffff && !announcement.gateway) {
-        size_t others = 0;
+        size_t current = 0, recent = 0;
         for (const auto &entry : entries)
-            others += &entry != existing && entry.used && entry.link == link && direct(entry) &&
-                      (!openedAt || int32_t(entry.directAt - openedAt) >= 0);
-        if (others < LINK_IDENTITIES) {
+            if (&entry != existing && entry.used && entry.link == link && direct(entry)) {
+                ++recent;
+                // (ages, not times: a connection may stay open for weeks)
+                current += !openedAt || uint32_t(now - entry.directAt) <= uint32_t(now - openedAt);
+            }
+        if (current < LINK_IDENTITIES && recent < LINK_RECENT) {
             existing->directAt = now ? now : 1;
             existing->link = link;
         }

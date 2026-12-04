@@ -494,8 +494,10 @@ static void cashuTunnel(const Phone &ana, const Phone &bia, const PeerId &bridge
             payFrom(node, d);
         run(3000);
     };
-    // A payment is answered once. The same message heard again, under another payment number at once or later when
-    // it is too late for the phones, gets no second answer: replaying a real payment buys no airtime.
+    // A payment is answered once: heard again under its number (once its parts are forgotten, relayed with another
+    // TTL, too late for the phones by then), it gets no second answer, and replaying it buys no airtime. Under another
+    // payment number it is a payment of its own, answered within the one budget: a copy sent first under a number of
+    // someone else's cannot take the real payment's answer.
     {
         run(120000);
         fakeRadio.clear();
@@ -506,9 +508,16 @@ static void cashuTunnel(const Phone &ana, const Phone &bia, const PeerId &bridge
               told.id == 0x3001 && told.outcome == PayOutcome::Delivered);
         fakeRadio.clear();
         sendPayment(0x4444, 0x3002, ruiAgain, ruiPaid);
-        CHECK(payPackets().empty());
+        parts = payPackets();
+        CHECK(!parts.empty() && readPayAnswer({parts[0].decoded.payload.bytes, parts[0].decoded.payload.size}, told) &&
+              told.id == 0x3002);
+        fakeRadio.clear();
         run(125000);
-        sendPayment(0x4444, 0x3003, ruiAgain, ruiPaid);
+        Frame relayed = ruiPaid;
+        relayed.data[2] = uint8_t(relayed.data[2] - 1);
+        sendPayment(0x4444, 0x3001, ruiAgain, relayed);
+        CHECK(payPackets().empty());
+        sendPayment(0x4444, 0x3002, ruiAgain, ruiPaid);
         CHECK(payPackets().empty());
     }
     // Late, the payer's own signature is not enough: anyone can sign a text of their own. It must be a token the
@@ -1284,6 +1293,57 @@ static void privateChat(const Phone &ana, const Phone &bia, const Phone &caio, c
     CHECK(said == std::vector<std::string>{"[MT Casa Norte] oi bia"});
     mailBia.delivered(mailBia.ids.back());
     run(200);
+    // A phone named to catch answers ("bia oi", heard through Caio's link) gets none meant for Bia, who wrote to Casa
+    // Norte: the longer name does not win when only a phone with a shorter one wrote to that node.
+    {
+        Phone bait("bia oi", 206, caio.handle);
+        bait.write(bait.announce({}, 6));
+        run(300);
+        PrivatePhone chatBait{bait, bridgeId};
+        chatBait.open(171);
+        run(300);
+        clear();
+        directFromLoRa(0x7777, "@bia oi tudo certo?");
+        run(200);
+        chatBait.read(delivered, said);
+        CHECK(said.empty());
+        mailBia.read(delivered, said);
+        CHECK(said.empty());
+        // Once the bait has written to Casa Norte too, its name, the longer, reaches it.
+        chatBait.message("B-1", "@Casa Norte oi");
+        run(200);
+        clear();
+        directFromLoRa(0x7777, "@bia oi e voce?");
+        run(200);
+        chatBait.read(delivered, said);
+        CHECK(said == std::vector<std::string>{"[MT Casa Norte] e voce?"});
+        run(121000); // (its private chat gives way after two minutes: the radio keeps three)
+    }
+    // The same when the phone with the longer name was heard first.
+    {
+        Phone longer("teo oi", 252, caio.handle), shorter("teo", 253, caio.handle);
+        longer.write(longer.announce({}, 6));
+        run(300);
+        shorter.write(shorter.announce({}, 6));
+        run(300);
+        PrivatePhone chatLonger{longer, bridgeId}, chatShorter{shorter, bridgeId};
+        chatLonger.open(172);
+        run(300);
+        chatShorter.open(173);
+        run(300);
+        clear();
+        chatShorter.message("T-1", "@Casa Norte oi, sou o teo");
+        run(200);
+        CHECK(lastDirect() && sentText(lastDirect()).rfind("[Bitchat teo", 0) == 0);
+        clear();
+        directFromLoRa(0x7777, "@teo oi tudo certo?");
+        run(200);
+        chatLonger.read(delivered, said);
+        CHECK(said.empty());
+        chatShorter.read(delivered, said);
+        CHECK(said.empty());
+        run(121000);
+    }
     // Nothing of stage 2 reached the public chat.
     for (const auto &line : chat(ana.handle, &bridgeId))
         CHECK(line.find("Casa Norte") == std::string::npos && line.find("Bitchat ana") == std::string::npos);
@@ -1844,6 +1904,20 @@ int main()
     run(3000);
     CHECK(radio().size() == 1 && radio()[0].find("voltou") != std::string::npos);
     fakeRadio.clear();
+    // An older bridge writes the line break to LoRa as it came: that is the same text, and the standby holds.
+    caio.write(other.announce({lower.data(), lower.size()}, 6), caio.handle);
+    run(200);
+    CHECK(std::string(bridge->status()) == "Standby: other bridge");
+    ana.write(ana.say("de novo\nem espera"));
+    run(200);
+    fromLoRa(0x1234, "de novo\nem espera");
+    fakeSent.clear();
+    run(3000);
+    CHECK(radio().empty());
+    run(60000);
+    CHECK(std::string(bridge->status()) == "Standby: other bridge");
+    run(61000);
+    CHECK(std::string(bridge->status()) == "Ready: Bitchat + LoRa");
     // Anyone with the key of a public channel can write the proof. A "bridge" that never carries the text holds
     // this one back a minute at most: then it takes the text back, and believes no such claim for half an hour.
     caio.write(other.announce({lower.data(), lower.size()}, 6), caio.handle);
@@ -2365,6 +2439,26 @@ int main()
     CHECK(bridge->prefixOnly() && bridge->economy() && bridge->enabled() && bridge->textChannel() == 1);
     CHECK(bridge->setPrefixOnly(false) && bridge->setEconomy(false));
     delete bridge;
+    // A note kept by an older version, with line separators it let through, is cleaned when the bridge starts.
+    {
+        std::vector<uint8_t> kept(1 + 21 + 56, 0);
+        const char author[] = "Velha\xe2\x80\xa8ponte", body[] = "linha um\xe2\x80\xa9linha dois\nfim";
+        memcpy(kept.data() + 1, author, sizeof(author) - 1);
+        memcpy(kept.data() + 1 + 21, body, sizeof(body) - 1);
+        Preferences::data["note"] = kept;
+        bridge = new Bridge;
+        run(1000);
+        fakeApp.clear();
+        fromLoRa(0, "!bridge note", 1);
+        run(1100);
+        CHECK(fakeApp.size() == 1 && app(0) == "[bridge] Note from Velha ponte: linha um linha dois fim");
+        fakeApp.clear();
+        fromLoRa(0, "!bridge note off", 1);
+        run(1100);
+        CHECK(Preferences::data.count("note") && Preferences::data["note"][1] == 0);
+        fakeApp.clear();
+        delete bridge;
+    }
 
     // The time floor kept across restarts goes no further than ten years after the build: a trusted time decades
     // ahead (a GPS fault) is kept only up to there, a lower trusted time lowers it again, and a floor past the limit
@@ -2387,6 +2481,34 @@ int main()
         // The lower trusted time is written at once, not at the next hourly save: a power cut now keeps it.
         run(2000);
         CHECK(keptFloor() <= nowUtc() && keptFloor() + 3000 > nowUtc());
+        // A trusted time that keeps stepping back lowers the floor each time, but is written once in ten minutes at
+        // most: the flash is spared.
+        {
+            const unsigned before = Preferences::clockWrites;
+            for (int i = 0; i < 20; ++i) {
+                fakeEpoch -= 5;
+                run(3000);
+            }
+            CHECK(Preferences::clockWrites == before);
+            const uint64_t lowered = nowUtc();
+            run(601000);
+            CHECK(Preferences::clockWrites == before + 1 && keptFloor() <= lowered && keptFloor() + 4000 > lowered);
+            // Once millis() comes round to what it read at a lowering, the next one does not wait for it: written at
+            // once too.
+            run(601000);
+            fakeEpoch = uint32_t(keptFloor() / 1000 - 5 - fakeNow / 1000);
+            run(3000);
+            CHECK(Preferences::clockWrites == before + 2);
+            const uint32_t loweredAt = fakeNow;
+            const uint64_t floorBefore = keptFloor();
+            run(601000);
+            const uint64_t goingOn = nowUtc();
+            fakeNow = loweredAt + 2000;
+            fakeEpoch = uint32_t(floorBefore / 1000 - 5 - fakeNow / 1000);
+            run(1000);
+            CHECK(Preferences::clockWrites == before + 3 && keptFloor() < floorBefore);
+            fakeEpoch = uint32_t((goingOn + 1000) / 1000 - fakeNow / 1000);
+        }
         run(3601000);
         CHECK(keptFloor() <= nowUtc() && keptFloor() + 3700000 > nowUtc());
         delete bridge;
@@ -2928,6 +3050,100 @@ int main()
     }
     CHECK(radio().size() == onAir);
 
+    // A device that connects again and again on one link number, with new identities each time, gets few places
+    // as a phone here (the rest are kept as relayed): a phone that comes on another link still gets its place, and
+    // its text goes.
+    {
+        for (uint16_t handle = 1; handle < 100; ++handle)
+            bleDisconnect(handle);
+        fromLoRa(0, "!bridge lora", 1);
+        run(31000);
+        CHECK(std::string(bridge->status()) == "Ready: Bitchat + LoRa" && bridge->textChannel() == 1);
+        for (uint8_t round = 0; round < 12; ++round) {
+            Phone one("r", uint8_t(207 + 2 * round), 29), two("r", uint8_t(208 + 2 * round), 29);
+            one.connect();
+            run(100);
+            one.write(one.announce());
+            two.write(two.announce(), one.handle);
+            run(400);
+            bleDisconnect(29);
+            run(100);
+        }
+        Phone ivo("ivo", 240, 28);
+        ivo.connect();
+        run(100);
+        ivo.write(ivo.announce());
+        run(400);
+        fakeRadio.clear();
+        ivo.write(ivo.say("acabei de chegar"));
+        run(13000);
+        CHECK(radio() == std::vector<std::string>{"ivo: acabei de chegar"});
+        // A phone that gets the link number of a device that just left, with two identities on it, is a phone here
+        // all the same: another device cannot take its ID.
+        Phone d1("d1", 241, 27), d2("d2", 242, 27), kim("kim", 243, 27), kimCopy("kim", 244, 26);
+        kimCopy.noiseKey = kim.noiseKey;
+        kimCopy.noisePublic = kim.noisePublic;
+        kimCopy.id = kim.id;
+        d1.connect();
+        run(100);
+        d1.write(d1.announce());
+        d2.write(d2.announce(), d1.handle);
+        run(400);
+        bleDisconnect(27);
+        run(100);
+        kim.connect();
+        run(100);
+        kim.write(kim.announce());
+        run(400);
+        kimCopy.connect();
+        run(100);
+        kimCopy.write(kimCopy.announce());
+        kimCopy.write(kimCopy.say("sou a kim de mentira"));
+        run(13000);
+        CHECK(radio() == std::vector<std::string>{"ivo: acabei de chegar"});
+        kim.write(kim.say("sou a kim"));
+        run(13000);
+        CHECK(radio() == (std::vector<std::string>{"ivo: acabei de chegar", "kim: sou a kim"}));
+        for (uint16_t handle : {26, 27, 28})
+            bleDisconnect(handle);
+        run(1000);
+        // Nor does a device keep more than two identities as a phone by announcing its old ones again on a new
+        // connection: they count as new ones there, and their IDs are no longer held once those minutes pass.
+        // (First the places of the phones above give way; the phones' clock goes on with the radio's.)
+        const auto wait = [](uint32_t ms) {
+            run(ms);
+            stamp += ms;
+        };
+        wait(301000);
+        Phone p1("p1", 246, 25), p2("p2", 247, 25), p3("p3", 248, 25), p4("p4", 249, 25), p1Copy("p1", 250, 24);
+        p1Copy.noiseKey = p1.noiseKey;
+        p1Copy.noisePublic = p1.noisePublic;
+        p1Copy.id = p1.id;
+        p1.connect();
+        run(100);
+        p1.write(p1.announce());
+        p2.write(p2.announce());
+        run(400);
+        bleDisconnect(25);
+        run(100);
+        p3.connect();
+        run(100);
+        for (int minute = 0; minute < 4; ++minute) {
+            for (const Phone *each : {&p3, &p4, &p1, &p2})
+                each->write(each->announce());
+            wait(60000);
+        }
+        p1Copy.connect();
+        run(100);
+        fakeRadio.clear();
+        p1Copy.write(p1Copy.announce());
+        p1Copy.write(p1Copy.say("sou o p1"));
+        run(13000);
+        CHECK(radio() == std::vector<std::string>{"p1: sou o p1"});
+        for (uint16_t handle : {24, 25})
+            bleDisconnect(handle);
+        run(1000);
+    }
     // millis() comes round to the same values every 49.7 days. What was set just before (the LoRa start guard, a
     // standby claim refused, the SOS spacing, a range test answered, the note given to a phone, a name heard on LoRa)
     // does not come back when it does.
@@ -3003,6 +3219,21 @@ int main()
         fromLoRa(0, "!bridge who", 1);
         run(1100);
         CHECK(fakeApp.size() == 1 && app(0) == "[bridge] Nobody was heard on LoRa in the last 6 h.");
+        // Zeca was silent those twelve hours: his ID is no longer held for him, though millis() is back to the
+        // values it had when he announced. Another device may announce it (relayed, from further along the mesh),
+        // and its text goes; Zeca takes his place back when he announces again.
+        {
+            Phone zecaCopy("zeca", 245, 52);
+            zecaCopy.noiseKey = zeca.noiseKey;
+            zecaCopy.noisePublic = zeca.noisePublic;
+            zecaCopy.id = zeca.id;
+            fakeRadio.clear();
+            const std::string copied = "outro zeca";
+            zeca.write(zecaCopy.announce({}, 6), zeca.handle);
+            zeca.write(zecaCopy.packet(2, {reinterpret_cast<const uint8_t *>(copied.data()), copied.size()}, 6), zeca.handle);
+            run(3000);
+            CHECK(radio() == std::vector<std::string>{"zeca: outro zeca"});
+        }
         fakeSent.clear();
         zeca.write(zeca.announce());
         run(400);

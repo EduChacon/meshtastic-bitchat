@@ -74,8 +74,9 @@ b) **Recusas,** sem nada no ar, em português e em inglês:
      outro não manda mensagem ao LoRa. A ponte só sabe que um pacote veio direto pela contagem de
      saltos, que o Bitchat não assina (limite em [segurança](SECURITY.md)). Um telefone conectado direto
      também recebe esse aviso logo depois de reconectar, até o anúncio seguinte (o Bitchat anuncia a
-     cada 15 a 40 s); quando uma cópia de um anúncio ou de uma mensagem dele chega por outro caminho
-     antes da original, até o anúncio seguinte; e enquanto outro aparelho ocupa o ID dele;
+     cada 15 a 40 s); quando uma cópia repassada de uma mensagem dele chega antes da original (só essa
+     mensagem é recusada); quando outro aparelho conectado entrega antes uma cópia de um anúncio dele
+     com TTL 7, até o anúncio seguinte do telefone; e enquanto outro aparelho ocupa o ID dele;
    - LoRa ocupado ou sem folga de tempo de ar;
    - limite: duas mensagens de cada telefone e depois uma a cada 20 s; para todos os telefones juntos,
      cinco e depois uma a cada 3 minutos;
@@ -97,9 +98,9 @@ o mesmo nome) em dois casos:
      apelido cabe no texto). A ponte compara só os telefones da tabela dela: quem escreveu a um nó guarda,
      enquanto durar essa conversa (30 minutos), o lugar na tabela, mesmo calado, e o próprio ID (com a
      chave e o apelido anunciados pela conexão da conversa, que são os dele, salvo no limite descrito em
-     [segurança](SECURITY.md)), que nenhum aparelho anuncia com outra chave nesse tempo. A ponte guarda até oito conversas, no máximo quatro de cada telefone, e nenhuma
-     em curso cede o lugar: com as oito em curso, ou com quatro do próprio telefone, a mensagem a um nó
-     novo espera. Depois dos 30 minutos, outro telefone com o mesmo apelido pode tomar o lugar;
+     [segurança](SECURITY.md)), que nenhum aparelho anuncia com outra chave nesse tempo. A ponte guarda
+     até oito conversas, no máximo quatro de cada telefone, e nenhuma em curso cede o lugar: com as oito
+     em curso, ou com quatro do próprio telefone, a mensagem a um nó novo espera. Depois dos 30 minutos, outro telefone com o mesmo apelido pode tomar o lugar;
    - sem `@`, responde (`Responder` no aplicativo Meshtastic, que leva o número da mensagem
      respondida) a uma das duas últimas mensagens que o telefone mandou àquele nó, nos últimos 30
      minutos. Cada telefone tem a sua conversa com o nó: a resposta a uma mensagem de quem escreveu

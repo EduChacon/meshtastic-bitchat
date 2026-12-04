@@ -1652,6 +1652,21 @@ static void privateChat(const Phone &ana, const Phone &bia, const Phone &caio, c
             run(200);
             chatFar.read(delivered, said);
             CHECK(fakeRadio.size() == before && said == std::vector<std::string>{connectFirst});
+            // Its refusals spend nothing of the limit all phones share: after four (as many as are left of it), Vic
+            // still writes.
+            clear();
+            for (int k = 2; k <= 4; ++k) {
+                chatFar.message("L-" + std::to_string(k), "@Casa Norte oi");
+                run(200);
+            }
+            chatFar.read(delivered, said);
+            CHECK(fakeRadio.size() == before && said == std::vector<std::string>(3, connectFirst));
+            clear();
+            chatVic.message("V-3b", "@Casa Norte de novo");
+            run(200);
+            chatVic.read(delivered, said);
+            CHECK(fakeRadio.size() == before + 1 &&
+                  said == std::vector<std::string>{"Enviado a Casa Norte pelo LoRa como [Bitchat vic]."});
         }
         // The time of a phone's latest announce on its connection is kept while the connection lasts (for a day):
         // a phone quiet for two hours, connected all along, still writes.
@@ -1737,6 +1752,51 @@ static void privateChat(const Phone &ana, const Phone &bia, const Phone &caio, c
             run(200);
             chatZoe.read(delivered, said);
             CHECK(said == std::vector<std::string>{"Enviado a Casa Norte pelo LoRa como [Bitchat zoe]."});
+        }
+        // The limit of this check: the TTL is not signed. A device connected here that announced a phone's ID first,
+        // with a key and name of its own, and then passes on that phone's packets with TTL 7, gets the phone's message
+        // sent under its own name (it does not read it: the chat is the phone's). The answer tells the phone which
+        // name went out. An answer to the name the hint gave reaches the phone; one to the phone's own name goes to
+        // whoever announces that name here, the device included.
+        {
+            Phone eva("Eva", 86), evaThroughIt("Eva", 86, caio.handle), squatter("Mallory", 87, caio.handle);
+            squatter.noiseKey = eva.noiseKey;
+            squatter.noisePublic = eva.noisePublic;
+            squatter.id = eva.id;
+            vic.write(eva.announce({}, 6));
+            run(300);
+            squatter.write(squatter.announce());
+            run(300);
+            PrivatePhone chatEva{evaThroughIt, bridgeId};
+            chatEva.open(186);
+            run(300);
+            clear();
+            chatEva.message("E-1", "@Casa Norte oi, aqui e a Eva");
+            run(200);
+            chatEva.read(delivered, said);
+            CHECK(said == std::vector<std::string>{"Enviado a Casa Norte pelo LoRa como [Bitchat Mallory]."} && lastDirect() &&
+                  sentText(lastDirect()).rfind("[Bitchat Mallory] oi, aqui e a Eva", 0) == 0);
+            Phone evaName("Eva", 88, bia.handle);
+            evaName.write(evaName.announce());
+            run(300);
+            PrivatePhone chatEvaName{evaName, bridgeId};
+            chatEvaName.open(187);
+            run(300);
+            std::vector<std::string> deliveredName, saidName;
+            chatEvaName.read(deliveredName, saidName);
+            clear();
+            directFromLoRa(0x7777, "@Mallory onde voce esta?");
+            run(300);
+            chatEva.read(delivered, said);
+            CHECK(said == std::vector<std::string>{"[MT Casa Norte] onde voce esta?"});
+            clear();
+            deliveredName.clear();
+            saidName.clear();
+            directFromLoRa(0x7777, "@Eva e agora?");
+            run(300);
+            chatEvaName.read(deliveredName, saidName);
+            chatEva.read(delivered, said);
+            CHECK(saidName == std::vector<std::string>{"[MT Casa Norte] e agora?"} && said.empty());
         }
         bleDisconnect(caio.handle);
         run(1000);

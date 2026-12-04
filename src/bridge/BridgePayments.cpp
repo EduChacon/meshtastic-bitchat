@@ -65,6 +65,28 @@ Bytes natural(Bytes frame, const Packet &packet)
 {
     return {frame.data, std::min(frame.size, packet.naturalSize)};
 }
+
+// Whether a payment too old to deliver still carries its payer's signatures, under the rules a fresh one meets:
+// the table refuses an old announce before its signature, and a payment answered as Late must be a signed one.
+bool signedByPayer(Crypto &crypto, Bytes announceFrame, const Packet &announced, Bytes messageFrame, const Packet &message)
+{
+    if (announced.directed() || announced.compressed() || announced.replay() || !announced.signedPacket() || message.replay() ||
+        !message.signedPacket())
+        return false;
+    Announcement announcement;
+    if (decodeAnnouncement(announced.payload, announcement) != Result::Ok || announcement.gateway)
+        return false;
+    Digest identity;
+    crypto.hash({announcement.noiseKey.data(), announcement.noiseKey.size()}, identity);
+    if (!std::equal(announced.sender.begin(), announced.sender.end(), identity.begin()))
+        return false;
+    Frame canonical;
+    if (signingBytes(announceFrame, canonical) != Result::Ok ||
+        !crypto.verify(canonical.bytes(), announced.signature, announcement.signingKey.data()))
+        return false;
+    return signingBytes(messageFrame, canonical) == Result::Ok &&
+           crypto.verify(canonical.bytes(), message.signature, announcement.signingKey.data());
+}
 } // namespace
 
 // A line to every phone, "[bridge] " in front, cut between characters to fit.
@@ -411,8 +433,9 @@ PayOutcome BitchatBridgeModule::checkPayment(const PayHeard &heard, uint64_t &am
         result = runtime->peers->authenticate(crypto, heard.message, utc(), now, peer);
     else if (result == Result::Ok)
         result = Result::Policy;
+    // Junk made to look old is junk: anyone on the channel can send it, and Late goes to everyone.
     if (result == Result::Expired)
-        return PayOutcome::Late;
+        return signedByPayer(crypto, heard.announce, announced, heard.message, message) ? PayOutcome::Late : PayOutcome::Invalid;
     if (result != Result::Ok || !peer)
         return PayOutcome::Invalid;
     // The same rule as where it came from: only a token, and only a locked one on a channel anyone may read.

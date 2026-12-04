@@ -451,6 +451,37 @@ static void cashuTunnel(const Phone &ana, const Phone &bia, const PeerId &bridge
         CHECK(answers == 3 && answersFirst == 2);
         run(60000);
     }
+    // Too late for the phones: the payer's bridge hears why, but only about a payment its payer signed. Junk made
+    // to look old is junk as above: nothing to everyone, a refusal only to a node whose key this radio knows.
+    {
+        Phone lia("lia", 12);
+        const Frame liaAnnounce = lia.announce(), liaPayment = lia.sayCompressed(locked);
+        Frame forgedPayment = lia.sayCompressed(locked), forgedAnnounce = lia.announce();
+        forgedPayment.data[forgedPayment.size - 1] ^= 1;
+        forgedAnnounce.data[forgedAnnounce.size - 1] ^= 1;
+        // Too old for the phones by now.
+        run(185000);
+        fakeRadio.clear();
+        for (uint32_t i = 0; i < 4; ++i) {
+            PaySender s;
+            CHECK(s.start(0x2000 + i, (i % 2 ? forgedAnnounce : liaAnnounce).bytes(),
+                          (i % 2 ? liaPayment : forgedPayment).bytes(), 0));
+            while (s.next(d))
+                payFrom(0x6262, d);
+            run(3000);
+        }
+        CHECK(payPackets().empty());
+        PaySender s;
+        CHECK(s.start(0x2010, liaAnnounce.bytes(), liaPayment.bytes(), 0));
+        while (s.next(d))
+            payFrom(0x6262, d);
+        run(3000);
+        parts = payPackets();
+        CHECK(parts.size() == 1 && parts[0].to == NODENUM_BROADCAST);
+        CHECK(readPayAnswer({parts[0].decoded.payload.bytes, parts[0].decoded.payload.size}, told) && told.kind == PayKind::Ack &&
+              told.id == 0x2010 && told.outcome == PayOutcome::Late);
+        fakeRadio.clear();
+    }
     // A token piece without its name, from LoRa text, does not reach Bitchat.
     fakeSent.clear();
     fromLoRa(0x1234, open.substr(40, 120));

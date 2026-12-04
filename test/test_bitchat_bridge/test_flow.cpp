@@ -889,7 +889,7 @@ static void privateChat(const Phone &ana, const Phone &bia, const Phone &caio, c
     {
         bleDisconnect(ana.handle);
         bleDisconnect(caio.handle);
-        Phone stranger("estranho", 61, ana.handle), anaBack("ana", 1, caio.handle);
+        Phone stranger("estranho", 200, ana.handle), anaBack("ana", 1, caio.handle);
         for (const auto *phone : {&stranger, &anaBack}) {
             phone->connect();
             phone->write(phone->announce());
@@ -2551,6 +2551,90 @@ int main()
               app(before + 2 * GUIDE_LINES - 1).find("!bridge help o resto") != std::string::npos);
     }
     CHECK(radio().size() == onAir);
+
+    // millis() comes round to the same values every 49.7 days. What was set just before (the LoRa start guard, a
+    // standby claim refused, the SOS spacing, a range test answered) does not come back when it does.
+    {
+        for (uint16_t handle = 1; handle < 100; ++handle)
+            bleDisconnect(handle);
+        fromLoRa(0, "!bridge lora", 1);
+        run(31000);
+        CHECK(std::string(bridge->status()) == "Ready: Bitchat + LoRa" && bridge->textChannel() == 1);
+        const auto contains = [](const std::vector<std::string> &lines, const std::string &wanted) {
+            return std::find(lines.begin(), lines.end(), wanted) != lines.end();
+        };
+        Phone zeca("zeca", 201, 51);
+        zeca.connect();
+        zeca.write(zeca.announce());
+        run(400);
+        // A bridge claim for this channel, "Grupo", that nobody carries: refused for half an hour.
+        Digest groupBinding, groupKey;
+        {
+            std::array<uint8_t, 32> psk;
+            psk.fill(7);
+            SHA256 sha;
+            static const char purpose[] = "meshtastic-bitchat/channel/v1";
+            sha.update(purpose, sizeof(purpose));
+            sha.update("Grupo", 5);
+            sha.update(psk.data(), psk.size());
+            sha.finalize(groupBinding.data(), groupBinding.size());
+            static const char info[] = "meshtastic-bitchat/text/v1";
+            hkdf<SHA256>(groupKey.data(), groupKey.size(), psk.data(), 32, groupBinding.data(), 32, info, sizeof(info) - 1);
+        }
+        std::array<uint8_t, 2 + GATEWAY_PROOF> claim{GATEWAY_TLV, GATEWAY_PROOF};
+        makeGatewayProof(crypto, other.id, fakeNodeDB.number - 1, groupKey.data(), claim.data() + 2);
+        zeca.write(other.announce({claim.data(), claim.size()}, 6), zeca.handle);
+        run(200);
+        CHECK(std::string(bridge->status()) == "Standby: other bridge");
+        zeca.write(zeca.say("ninguem leva"));
+        run(61000);
+        CHECK(std::string(bridge->status()) == "Ready: Bitchat + LoRa");
+        // A note changed from Bitchat, an SOS, a range test answered and the LoRa start guard, all within seconds.
+        const uint32_t start = fakeNow;
+        fakeSent.clear();
+        zeca.write(zeca.say("!ponte recado primeiro"));
+        run(1100);
+        CHECK(chat(zeca.handle, &bridgeId).size() == 1 &&
+              chat(zeca.handle, &bridgeId)[0].rfind("[bridge] Recado guardado", 0) == 0);
+        fakeApp.clear();
+        fakeRadio.clear();
+        fromLoRa(0, "!bridge sos virada", 1);
+        run(1100);
+        fromLoRa(0x2222, "#ponte-teste 5555", 1, 5.5f, -80);
+        run(3000);
+        CHECK(fakeApp.size() == 1 && app(0).rfind("[bridge] SOS sent to LoRa", 0) == 0);
+        CHECK(contains(radio(), "#ponte-teste 5555 ouvido 5.5 dB"));
+        fromLoRa(0, "!bridge lora", 1);
+        run(1100);
+        CHECK(std::string(bridge->status()).rfind("Starting LoRa: ", 0) == 0);
+        // Every window ends, the longest (the refused claim) after half an hour; then millis() reads again what it
+        // read 2^32 ms before, while the clock goes on.
+        run(31 * 60 * 1000);
+        fakeEpoch += 4294967;
+        fakeNow = start + 7000;
+        run(200);
+        CHECK(std::string(bridge->status()) == "Ready: Bitchat + LoRa");
+        fakeApp.clear();
+        fakeRadio.clear();
+        fromLoRa(0, "!bridge sos de novo", 1);
+        run(1100);
+        fromLoRa(0x2223, "#ponte-teste 6666", 1, 4.0f, -80);
+        run(3000);
+        CHECK(fakeApp.size() == 1 && app(0).rfind("[bridge] SOS sent to LoRa", 0) == 0);
+        CHECK(contains(radio(), "#ponte-teste 6666 ouvido 4.0 dB"));
+        // The note can change again, and a claim is believed again.
+        zeca.write(zeca.announce());
+        run(400);
+        fakeSent.clear();
+        zeca.write(zeca.say("!ponte recado segundo"));
+        run(1100);
+        CHECK(chat(zeca.handle, &bridgeId).size() == 1 &&
+              chat(zeca.handle, &bridgeId)[0].rfind("[bridge] Recado guardado", 0) == 0);
+        zeca.write(other.announce({claim.data(), claim.size()}, 6), zeca.handle);
+        run(200);
+        CHECK(std::string(bridge->status()) == "Standby: other bridge");
+        bleDisconnect(zeca.handle);
+    }
     delete bridge;
     bleDetach();
     CHECK(liveBytes == 0);

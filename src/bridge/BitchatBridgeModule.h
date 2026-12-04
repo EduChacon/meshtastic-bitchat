@@ -138,6 +138,8 @@ class BitchatBridgeModule : public MeshModule, private concurrency::OSThread
     bool wasActive = false;
     bool textConflict = false;
     uint32_t textGuardAt = 0, conflictAt = 0, channelsAt = 0, announcedAt = 0, defaultChannelAt = 0;
+    // Whether the LoRa start guard (from textGuardAt) is still open; closed once its time is up.
+    bool textGuarding = true;
     uint32_t nativeOpenedAt = 0;
     bool nativeWindow = false;
     uint32_t bootId = 0, sequence = 0, lastBudget = 0;
@@ -306,6 +308,8 @@ class BitchatBridgeModule : public MeshModule, private concurrency::OSThread
     bool payDue() const;
     void say(const char *text);
     bool textGuard() const;
+    void startTextGuard(uint32_t now);
+    void closeWindows(uint32_t now);
     void originate(uint8_t type, bitchat::Bytes payload, bool keep = false);
     void answerSync(const bitchat::Packet &packet, uint16_t source);
     size_t kept() const;

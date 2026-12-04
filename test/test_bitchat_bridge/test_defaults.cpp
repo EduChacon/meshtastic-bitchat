@@ -130,6 +130,7 @@ class BitchatBridgeModule : MeshModule, OSThread
     int8_t readDirectSetting();
     unsigned publicIndex = 1;
     uint32_t bootId = 0, textGuardAt = 0;
+    void startTextGuard(uint32_t now) { textGuardAt = now; }
     uint64_t time = 0, clockFloor = 0;
     BitchatBridgeModule();
     bool persist();

@@ -263,7 +263,7 @@ void BitchatBridgeModule::applyDefaults()
     // Apply this migration once; subsequent explicit OFF/local-only choices
     // survive reboot.
     settings.enabled = true;
-    textGuardAt = millis();
+    startTextGuard(millis());
     persist();
     refreshChannels();
 }
@@ -287,7 +287,7 @@ void BitchatBridgeModule::ensureDefaultChannel()
     settings.textChannel = channel;
     settings.textBinding = fingerprint;
     defaultChannelUnavailable = false;
-    textGuardAt = millis();
+    startTextGuard(millis());
     persist();
     refreshChannels();
 }
@@ -354,7 +354,7 @@ bool BitchatBridgeModule::setEnabled(bool value)
         releaseRuntime();
     }
     settings.enabled = value;
-    textGuardAt = millis();
+    startTextGuard(millis());
     if (runtime)
         runtime->radioQueue.clear();
     tokens = value ? BUDGET_MS : 0;
@@ -401,7 +401,7 @@ bool BitchatBridgeModule::startBasicMode(uint8_t channel)
     settings.enabled = true;
     defaultChannelUnavailable = false;
     textConflict = false;
-    textGuardAt = millis();
+    startTextGuard(millis());
     runtime->radioQueue.clear();
     tokens = BUDGET_MS;
     lastBudget = millis();
@@ -516,7 +516,7 @@ bool BitchatBridgeModule::setChannel(bool tunnel, uint8_t index)
     if (!tunnel) {
         settings.reserved[2] = index == 255;
         textConflict = false;
-        textGuardAt = millis();
+        startTextGuard(millis());
     }
     if (runtime)
         runtime->radioQueue.clear();
@@ -555,9 +555,31 @@ void BitchatBridgeModule::refreshChannels()
     }
 }
 
+void BitchatBridgeModule::startTextGuard(uint32_t now)
+{
+    textGuardAt = now;
+    textGuarding = true;
+}
+
 bool BitchatBridgeModule::textGuard() const
 {
-    return Throttle::isWithinTimespanMsAt(textGuardAt, GUARD_MS, millis());
+    return textGuarding && Throttle::isWithinTimespanMsAt(textGuardAt, GUARD_MS, millis());
+}
+
+// millis() comes round to the same values every 49.7 days: a window whose time is up is closed for good, so its start
+// does not count again then (LoRa start, a refused standby claim, the SOS and note spacing, a range test answered).
+void BitchatBridgeModule::closeWindows(uint32_t now)
+{
+    if (textGuarding && !Throttle::isWithinTimespanMsAt(textGuardAt, GUARD_MS, now))
+        textGuarding = false;
+    if (conflictRefusedAt && !Throttle::isWithinTimespanMsAt(conflictRefusedAt, STANDBY_REFUSED_MS, now))
+        conflictRefusedAt = 0;
+    if (sosSent && !Throttle::isWithinTimespanMsAt(sosAt, SOS_EVERY_MS, now))
+        sosSent = false;
+    if (noteChanged && !Throttle::isWithinTimespanMsAt(noteAt, NOTE_CHANGE_MS, now))
+        noteChanged = false;
+    if (rangeTest.answered && !Throttle::isWithinTimespanMsAt(rangeTest.answeredAt, TEST_WAIT_MS, now))
+        rangeTest.answered = false;
 }
 
 void BitchatBridgeModule::openNativeWindow()
@@ -2206,6 +2228,7 @@ int32_t BitchatBridgeModule::runOnce()
 int32_t BitchatBridgeModule::work()
 {
     const uint32_t now = millis();
+    closeWindows(now);
     const bool bluetoothReady = nimbleBluetooth && nimbleBluetooth->isActive() && !nimbleBluetooth->isDeInit;
     if (bluetoothReady && !resourceError)
         applyDefaults();
@@ -2287,7 +2310,7 @@ int32_t BitchatBridgeModule::work()
     }
     if (textConflict && !Throttle::isWithinTimespanMsAt(conflictAt, CONFLICT_MS, now)) {
         textConflict = standbyCheck = false;
-        textGuardAt = now;
+        startTextGuard(now);
     }
     const uint32_t elapsed = now - lastBudget;
     if (elapsed >= 1000) {

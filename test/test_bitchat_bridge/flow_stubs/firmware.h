@@ -247,6 +247,8 @@ inline void esp_fill_random(void *out, size_t size)
 struct Preferences {
     static inline std::map<std::string, std::vector<uint8_t>> data;
     static inline unsigned writes = 0;
+    // The hourly clock floor, written whatever happens on the Bluetooth side.
+    static inline unsigned clockWrites = 0;
     bool begin(const char *, bool) { return true; }
     bool isKey(const char *key) { return data.count(key); }
     size_t getBytesLength(const char *key) { return data.at(key).size(); }
@@ -258,6 +260,7 @@ struct Preferences {
     size_t putBytes(const char *key, const void *in, size_t n)
     {
         ++writes;
+        clockWrites += !strcmp(key, "clock");
         const auto *bytes = static_cast<const uint8_t *>(in);
         data[key] = {bytes, bytes + n};
         return n;

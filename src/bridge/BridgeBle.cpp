@@ -21,7 +21,7 @@ static constexpr size_t LINKS = 3;
 static concurrency::Lock lock;
 static NimBLEServer *server = nullptr;
 static NimBLECharacteristic *characteristic = nullptr;
-static std::atomic<bool> enabled{false}, nativeWindow{false}, economy{false}, announceNeeded{false};
+static std::atomic<bool> enabled{false}, nativeWindow{false}, economy{false};
 static std::atomic<uint32_t> dropped{0};
 static char advertisedName[12] = "BC Bridge";
 // Raw link events for the self-test: they tell a silent phone from a write that never reached the bridge.
@@ -72,6 +72,8 @@ struct Link {
     uint16_t remoteValue = 0;
     // Nothing is sent before the search for that characteristic ends, so the first frame takes the right path.
     bool settled = false;
+    // Settled and not yet told who the bridge is.
+    bool welcome = false;
     uint32_t generation = 0;
     uint32_t receivedAt = 0;
     uint8_t incoming = NO_FRAME;
@@ -144,7 +146,7 @@ struct Links : std::array<Link, LINKS> {
         clearSent(link);
         link.talked = false;
         link.remoteValue = 0;
-        link.settled = false;
+        link.settled = link.welcome = false;
     }
 };
 static_assert(sizeof(Links) < 1024, "BLE startup must not reserve per-connection payloads");
@@ -208,8 +210,7 @@ class Callbacks : public NimBLECharacteristicCallbacks
         }
         if (!link->talked && !link->settled) {
             // No service of its own was found, but its writes arrive: the notification path is safe to use.
-            link->settled = true;
-            announceNeeded = true;
+            link->settled = link->welcome = true;
         }
         link->talked = true;
         if (auto *connection = findConnection(handle))
@@ -279,7 +280,7 @@ class Callbacks : public NimBLECharacteristicCallbacks
                 connection.talked = false;
                 if (auto *link = findLink(desc->conn_handle)) {
                     link->remoteValue = 0;
-                    link->settled = link->talked = false;
+                    link->settled = link->talked = link->welcome = false;
                 }
             }
     }
@@ -299,7 +300,7 @@ static void settle(Connection &connection, Remote state)
     if (auto *link = findLink(connection.handle)) {
         link->remoteValue = state == Remote::Ready ? connection.remoteValue : 0;
         link->settled = state == Remote::Ready || link->talked;
-        announceNeeded = announceNeeded || link->settled;
+        link->welcome = link->welcome || link->settled;
     }
 }
 
@@ -545,7 +546,6 @@ void bleReleaseBuffers()
     enabled = false;
     concurrency::LockGuard guard(&lock);
     links.reset();
-    announceNeeded = false;
 }
 
 void bleConnect(uint16_t handle)
@@ -651,6 +651,7 @@ bool bleReceive(BleInput &output)
             std::copy_n(slot.data.get(), slot.size, output.frame.data.begin());
             output.frame.size = slot.size;
             output.link = link.handle;
+            output.slot = uint8_t(index);
             links->release(*frame);
             link.received.pop();
             nextReceive = (index + 1) % LINKS;
@@ -905,9 +906,23 @@ uint32_t bleDrops()
 {
     return dropped.load();
 }
-bool bleNeedsAnnouncement()
+uint16_t bleWelcome()
 {
-    return announceNeeded.exchange(false);
+    concurrency::LockGuard guard(&lock);
+    if (!links || !enabled)
+        return NO_LINK;
+    for (const auto &link : *links)
+        if (link.welcome && link.subscribed && link.settled && link.handle != NO_LINK)
+            return link.handle;
+    return NO_LINK;
+}
+void bleWelcomed(uint16_t handle)
+{
+    concurrency::LockGuard guard(&lock);
+    if (links)
+        for (auto &link : *links)
+            if (handle == NO_LINK || link.handle == handle)
+                link.welcome = false;
 }
 } // namespace bitchat
 #endif

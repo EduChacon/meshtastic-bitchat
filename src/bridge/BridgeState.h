@@ -71,6 +71,11 @@ class RateBucket
         --tokens;
         return true;
     }
+    // Whether admit() would take one now, without taking it.
+    bool available(uint32_t now, uint8_t burst, uint32_t refillMs) const
+    {
+        return tokens || (used ? (now - last) / refillMs > 0 : burst > 0);
+    }
 
   private:
     uint32_t last = 0;
@@ -78,36 +83,42 @@ class RateBucket
     bool used = false;
 };
 
+// A frame stays known for twice the freshness window and a little more: one stamped two minutes ahead of the clock
+// is still refused as a copy when it comes back after the cache would otherwise have forgotten it.
+constexpr uint32_t DEDUP_MS = uint32_t(2 * FRESHNESS_MS + 10000);
+
 template <size_t Capacity> class DedupCache
 {
   public:
+    // The start of the digest is enough to tell frames apart, and twice as many fit in the same room.
+    static constexpr size_t KEY = 11;
     bool contains(const Digest &digest, uint32_t now, uint32_t lifetime) const
     {
         for (const auto &entry : entries)
-            if (entry.used && entry.digest == digest && Throttle::isWithinTimespanMsAt(entry.at, lifetime, now))
+            if (entry.used && std::equal(entry.key.begin(), entry.key.end(), digest.begin()) &&
+                Throttle::isWithinTimespanMsAt(entry.at, lifetime, now))
                 return true;
         return false;
     }
+    // Never refuses: entries are written in time order, so the next place is the oldest one, expired or not. A flood
+    // must not stop the bridge; the limits per link and per sender keep it from pushing others out early.
     Result insert(const Digest &digest, uint32_t now, uint32_t lifetime)
     {
         if (contains(digest, now, lifetime))
             return Result::Duplicate;
-        for (size_t i = 0; i < Capacity; ++i) {
-            auto &entry = entries[(next + i) % Capacity];
-            if (!entry.used || !Throttle::isWithinTimespanMsAt(entry.at, lifetime, now)) {
-                entry = {digest, now, true};
-                next = (next + i + 1) % Capacity;
-                return Result::Ok;
-            }
-        }
-        return Result::Full;
+        auto &entry = entries[next];
+        std::copy_n(digest.begin(), KEY, entry.key.begin());
+        entry.at = now;
+        entry.used = true;
+        next = (next + 1) % Capacity;
+        return Result::Ok;
     }
 
   private:
     struct Entry {
-        Digest digest{};
-        uint32_t at = 0;
+        std::array<uint8_t, KEY> key{};
         bool used = false;
+        uint32_t at = 0;
     };
     std::array<Entry, Capacity> entries{};
     size_t next = 0;
@@ -123,6 +134,8 @@ struct Peer {
     // The Bluetooth link it last announced itself on directly.
     uint16_t link = 0xffff;
     RateGate traffic;
+    // Frames that are not signed only name their sender: they get a smaller share of their own.
+    RateBucket claims;
     RateBucket lora;
     RateGate presence;
 };

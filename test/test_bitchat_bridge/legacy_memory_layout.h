@@ -14,7 +14,16 @@ struct Runtime {
     bitchat::PeerTable peers;
     bitchat::BleReassembly fragments;
     bitchat::TunnelReassembly tunnelFragments;
-    bitchat::DedupCache<256> dedup;
+    // The cache as it was then: whole digests, 256 of them.
+    struct Dedup {
+        struct Entry {
+            bitchat::Digest digest{};
+            uint32_t at = 0;
+            bool used = false;
+        };
+        std::array<Entry, 256> entries{};
+        size_t next = 0;
+    } dedup;
     bitchat::BoundedQueue<RadioItem, 4> radioQueue;
     bitchat::RateGate announceGate, radioGate, cryptoGate;
     bitchat::BleInput input;

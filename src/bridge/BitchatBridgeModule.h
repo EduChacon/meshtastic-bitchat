@@ -169,10 +169,11 @@ class BitchatBridgeModule : public MeshModule, private concurrency::OSThread
     std::array<JournalEntry, 64> journal{};
     bitchat::BridgeCrypto crypto;
     struct Runtime {
+        using Dedup = bitchat::DedupCache<512>;
         std::unique_ptr<bitchat::PeerTable> peers;
         std::unique_ptr<bitchat::BleReassembly> fragments;
         std::unique_ptr<bitchat::TunnelReassembly> tunnelFragments;
-        std::unique_ptr<bitchat::DedupCache<256>> dedup;
+        std::unique_ptr<Dedup> dedup;
         // Text brought from LoRa, kept for the phones that arrive later.
         std::unique_ptr<bitchat::History> history;
         struct Asked {
@@ -220,6 +221,12 @@ class BitchatBridgeModule : public MeshModule, private concurrency::OSThread
         std::unique_ptr<bitchat::Frame> held;
 
         bitchat::RateGate radioGate, cryptoGate;
+        // New frames each Bluetooth place may bring in (see handleFrame()).
+        std::array<bitchat::RateBucket, 4> linkShares{};
+        // The bridge's last announce as signed, for a phone that settles soon after; 0 none.
+        uint16_t announceSize = 0;
+        uint32_t announceSignedAt = 0;
+        std::array<uint8_t, 256> announceFrame{};
         // Private chats with phones and their mailbox, made when the first one starts.
         std::unique_ptr<bitchat::PrivateSessions> privates;
         bitchat::RateBucket handshakes;
@@ -278,7 +285,8 @@ class BitchatBridgeModule : public MeshModule, private concurrency::OSThread
     bool initIdentity();
     bool binding(uint8_t index, bitchat::Digest &out) const;
     void refreshChannels();
-    bool handleFrame(bitchat::Bytes frame, uint16_t source, bool fromTunnel);
+    // `slot`: the Bluetooth place it came through (BleInput), for its share of new frames.
+    bool handleFrame(bitchat::Bytes frame, uint16_t source, bool fromTunnel, uint8_t slot = 0xff);
     void exportText(const bitchat::Packet &packet, bitchat::Peer &peer, const bitchat::Digest &id);
     // Cashu payments over LoRa, in BridgePayments.cpp.
     void rememberAnnounce(const bitchat::Packet &packet, bitchat::Bytes frame);

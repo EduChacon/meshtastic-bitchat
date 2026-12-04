@@ -11,6 +11,8 @@ constexpr uint16_t NO_LINK = 0xffff;
 struct BleInput {
     Frame frame;
     uint16_t link = NO_LINK;
+    // Which of the Bluetooth places it came through: kept when a phone reconnects under a new link number.
+    uint8_t slot = 0xff;
 };
 void bleAttach(NimBLEServer *server);
 void bleDetach();
@@ -36,6 +38,9 @@ size_t bleDescribe(char *out, size_t size);
 void bleServicesChanged();
 void bleDropConnections();
 uint32_t bleDrops();
-bool bleNeedsAnnouncement();
+// A link that settled and has not been told who the bridge is yet, else NO_LINK; bleWelcomed() marks it told
+// (NO_LINK: all of them, after an announce to everyone).
+uint16_t bleWelcome();
+void bleWelcomed(uint16_t handle);
 } // namespace bitchat
 #endif

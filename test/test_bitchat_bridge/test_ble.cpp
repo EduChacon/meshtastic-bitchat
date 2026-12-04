@@ -61,7 +61,7 @@ int main()
     // publish one, so each is spoken to only once its own writes arrive.
     assert(bleListeners() == 0);
     blePoll();
-    assert(bleListeners() == 0 && !bleNeedsAnnouncement());
+    assert(bleListeners() == 0 && bleWelcome() == NO_LINK);
     // A subscription alone may be a bonded phone's restored one; a write is what
     // shows the app.
     assert(blePhones() == 0 && bleConnections() == 3);
@@ -76,10 +76,15 @@ int main()
     c.callbacks->onWrite(&c, &a);
     assert(bleReceive(received));
     assert(received.link == 7 && equalConstantTime(received.frame.bytes(), frame.bytes()));
-    assert(blePhones() == 1 && bleListeners() == 1 && bleNeedsAnnouncement());
+    assert(blePhones() == 1 && bleListeners() == 1 && bleWelcome() == 7 && received.slot == 0);
     c.value.assign(reinterpret_cast<const char *>(frame.data.data()), frame.size);
     c.callbacks->onWrite(&c, &d);
-    assert(bleReceive(received) && received.link == 9 && bleListeners() == 2);
+    assert(bleReceive(received) && received.link == 9 && received.slot == 2 && bleListeners() == 2);
+    // Each settled link waits to be told who the bridge is, until told once.
+    bleWelcomed(7);
+    assert(bleWelcome() == 9);
+    bleWelcomed(NO_LINK);
+    assert(bleWelcome() == NO_LINK);
     const size_t droppedLinks = server.disconnected.size();
     bleDropConnections();
     assert(server.disconnected.size() == droppedLinks + 3);

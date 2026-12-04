@@ -441,7 +441,7 @@ void BitchatBridgeModule::deliverPayment(const PayHeard &heard, uint32_t from)
     const uint8_t phones = uint8_t(std::min<size_t>(bleListeners(), 255));
     if (outcome == PayOutcome::Delivered && !phones)
         outcome = PayOutcome::NoPhones;
-    if (outcome == PayOutcome::Delivered && !runtime->dedup->contains(messageId, now, 125000)) {
+    if (outcome == PayOutcome::Delivered && !runtime->dedup->contains(messageId, now, DEDUP_MS)) {
         // The announce first: a phone shows a message only from someone it knows.
         for (const Bytes frame : {heard.announce, heard.message}) {
             const Bytes out = relay(frame, runtime->working) == Result::Ok ? runtime->working.bytes() : frame;
@@ -450,8 +450,8 @@ void BitchatBridgeModule::deliverPayment(const PayHeard &heard, uint32_t from)
         }
         // Phones relay what they hear, so the copies coming back are dropped as any other.
         if (outcome == PayOutcome::Delivered) {
-            runtime->dedup->insert(announceId, now, 125000);
-            runtime->dedup->insert(messageId, now, 125000);
+            runtime->dedup->insert(announceId, now, DEDUP_MS);
+            runtime->dedup->insert(messageId, now, DEDUP_MS);
         }
         if (outcome == PayOutcome::Delivered) {
             char text[32], line[160];

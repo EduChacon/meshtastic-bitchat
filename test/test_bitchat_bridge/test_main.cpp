@@ -397,6 +397,10 @@ static void queuesAndTime()
     for (int i = 0; i < 3; ++i)
         CHECK(bucket.admit(100000, 3, 100));
     CHECK(!bucket.admit(100000, 3, 100));
+    // Looking does not take: only admit() does.
+    CHECK(!bucket.available(100050, 3, 100) && bucket.available(100100, 3, 100) && bucket.available(100100, 3, 100));
+    CHECK(bucket.admit(100100, 3, 100) && !bucket.available(100150, 3, 100));
+    CHECK(RateBucket{}.available(0, 1, 100) && !RateBucket{}.available(0, 0, 100));
     DedupCache<2> dedup;
     Digest a{}, b{}, c{};
     b[0] = 1;
@@ -404,8 +408,13 @@ static void queuesAndTime()
     CHECK(dedup.insert(a, 0xfffffff0U, 50) == Result::Ok);
     CHECK(dedup.insert(a, 20, 50) == Result::Duplicate);
     CHECK(dedup.insert(b, 20, 50) == Result::Ok);
-    CHECK(dedup.insert(c, 20, 50) == Result::Full);
+    // Full: the oldest entry gives way instead of the new frame being refused.
+    CHECK(dedup.insert(c, 20, 50) == Result::Ok);
+    CHECK(!dedup.contains(a, 20, 50) && dedup.contains(b, 20, 50) && dedup.contains(c, 20, 50));
+    CHECK(dedup.insert(a, 21, 50) == Result::Ok && !dedup.contains(b, 21, 50) && dedup.contains(c, 21, 50));
     CHECK(dedup.insert(c, 100, 50) == Result::Ok);
+    // Twice the freshness window: a frame stamped ahead of the clock is still a copy when it comes back.
+    CHECK(DEDUP_MS >= 2 * FRESHNESS_MS);
     CHECK(!fresh(0, 1795000000000ULL));
     CHECK(!fresh(UINT64_MAX, 1));
     CHECK(fresh(120001, 1));

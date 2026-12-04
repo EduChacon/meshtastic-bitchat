@@ -1203,6 +1203,123 @@ int main()
     }
     CHECK(chat(ana.handle, &bridgeId).size() == 70 && bridge->drops() == lostBefore);
 
+    // Floods on the Bluetooth side. The cache of frames seen gives up its oldest entry when full, so the bridge
+    // never stops; what each link and each claimed sender brings in is limited before it gets there, so a flood
+    // cannot push out what others sent either (a replay of their frames is still a copy).
+    {
+        auto &c = server.service.characteristic;
+        ble_gap_conn_desc desc{caio.handle};
+        const auto bridgeAnnounces = [&](uint16_t handle) {
+            std::vector<uint64_t> stamps;
+            for (const auto &frame : received(handle)) {
+                Packet packet;
+                CHECK(decode({frame.data(), frame.size()}, packet) == Result::Ok);
+                if (packet.type == 1 && packet.sender == bridgeId &&
+                    std::find(stamps.begin(), stamps.end(), packet.timestamp) == stamps.end())
+                    stamps.push_back(packet.timestamp);
+            }
+            return stamps.size();
+        };
+        // A device that keeps subscribing again and writing a byte: each time its link settles anew it is told
+        // who the bridge is with the announce already signed, and the bridge signs one every few seconds at most.
+        fakeSent.clear();
+        for (int i = 0; i < 400; ++i) {
+            c.callbacks->onSubscribe(&c, &desc, 0);
+            c.callbacks->onSubscribe(&c, &desc, 1);
+            c.value.assign("x", 1);
+            c.callbacks->onWrite(&c, &desc);
+            run(21);
+        }
+        CHECK(bridgeAnnounces(bia.handle) <= 3 && bridgeAnnounces(caio.handle) >= 1);
+        caio.write(caio.announce());
+        run(200);
+        fakeRadio.clear();
+        fakeSent.clear();
+        ana.write(ana.say("depois do pisca"));
+        run(3000);
+        CHECK(radio() == std::vector<std::string>{"ana: depois do pisca"});
+        CHECK(chat(bia.handle) == std::vector<std::string>{"depois do pisca"});
+        fakeSent.clear();
+        fromLoRa(0x1234, "do lora");
+        run(500);
+        CHECK(chat(ana.handle, &bridgeId).size() == 1);
+
+        // Frames without a signature that name a known phone, through every link for 40 s: each named sender
+        // has a small share, so they cannot fill the cache and Bia's frame from before is still known.
+        const Frame before = bia.say("antes do lixo");
+        bia.write(before);
+        run(200);
+        Frame replay = before;
+        --replay.data[2];
+        const auto seenByAna = [&]() {
+            const auto messages = chat(ana.handle);
+            return std::count(messages.begin(), messages.end(), "antes do lixo");
+        };
+        CHECK(seenByAna() == 1);
+        const Phone *links[] = {&ana, &bia, &caio};
+        for (int i = 0; i < 1000; ++i) {
+            std::array<uint8_t, 40> junk{};
+            junk[0] = uint8_t(i);
+            junk[1] = uint8_t(i >> 8);
+            Frame forged;
+            CHECK(encode(0x11, ana.id, &bia.id, nowUtc(), 7, {junk.data(), junk.size()}, {}, forged, true) == Result::Ok);
+            links[i % 3]->write(forged, links[i % 3]->handle);
+            run(40);
+        }
+        run(500);
+        caio.write(replay, caio.handle);
+        run(500);
+        CHECK(seenByAna() == 1);
+        fakeRadio.clear();
+        fakeSent.clear();
+        bia.write(bia.say("depois do lixo"));
+        run(3000);
+        CHECK(radio() == std::vector<std::string>{"bia: depois do lixo"});
+        CHECK(chat(ana.handle) == std::vector<std::string>{"depois do lixo"});
+
+        // Signed frames of someone heard through a phone, as fast as the bridge takes them: the share of the link
+        // they come through bounds them, so Bia's frame from before is still known.
+        Phone zed("zed", 9);
+        caio.write(zed.announce({}, 6), caio.handle);
+        run(5000);
+        const Frame earlier = bia.say("antes da enxurrada");
+        bia.write(earlier);
+        run(200);
+        Frame again = earlier;
+        --again.data[2];
+        {
+            const auto messages = chat(ana.handle);
+            CHECK(std::count(messages.begin(), messages.end(), "antes da enxurrada") == 1);
+        }
+        CHECK(bridge->setPrefixOnly(true));
+        for (int i = 0; i < 700; ++i) {
+            caio.write(zed.packet(2, {reinterpret_cast<const uint8_t *>(&i), sizeof(i)}, 6), caio.handle);
+            run(40);
+        }
+        CHECK(bridge->setPrefixOnly(false));
+        run(500);
+        caio.write(again, caio.handle);
+        run(500);
+        const auto messages = chat(ana.handle);
+        CHECK(std::count(messages.begin(), messages.end(), "antes da enxurrada") == 1);
+        run(5000);
+
+        // A frame stamped near the end of the freshness window ahead of the clock, played again when that is past
+        // the other way: still known, as the cache keeps a frame for twice the window.
+        forcedStamp = nowUtc() + 110000;
+        const Frame ahead = bia.say("adiantada");
+        forcedStamp = 0;
+        bia.write(ahead);
+        run(200);
+        run(200000);
+        Frame late = ahead;
+        --late.data[2];
+        fakeSent.clear();
+        caio.write(late, caio.handle);
+        run(500);
+        CHECK(chat(ana.handle).empty());
+    }
+
     // A distant person with the same nickname, heard through another phone: labels stay distinct.
     Phone twin("ana", 4);
     bia.write(twin.announce({}, 6), bia.handle);
@@ -1432,14 +1549,14 @@ int main()
     // memory, and the phone that arrives later asks for what it lacks, the way the app does.
     for (const auto *phone : {&ana, &bia, &caio})
         bleDisconnect(phone->handle);
-    const unsigned writes = Preferences::writes;
+    const unsigned writes = Preferences::writes - Preferences::clockWrites;
     fakeSent.clear();
     for (const char *text : {"primeira", "segunda", "terceira", "quarta"}) {
         fromLoRa(0x1234, text);
         run(300);
     }
     run(25000);
-    CHECK(fakeSent.empty() && Preferences::writes == writes);
+    CHECK(fakeSent.empty() && Preferences::writes - Preferences::clockWrites == writes);
     fakeApp.clear();
     fromLoRa(0, "!bridge", 1);
     run(1100);

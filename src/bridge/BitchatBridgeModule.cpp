@@ -19,7 +19,6 @@
 
 using namespace bitchat;
 BitchatBridgeModule *bitchatBridge = nullptr;
-static constexpr uint32_t DEDUP_MS = 125000;
 static constexpr uint64_t JOURNAL_MS = 600000;
 static constexpr uint32_t GUARD_MS = 30000;
 static constexpr uint32_t CONFLICT_MS = 90000;
@@ -30,6 +29,16 @@ static constexpr uint32_t BUDGET_MS = 12000;
 static constexpr uint32_t NOTE_EVERY_MS = 12UL * 3600 * 1000;
 static constexpr uint32_t SOS_EVERY_MS = 300000;
 static constexpr uint32_t NOTE_CHANGE_MS = 600000;
+// The bridge's own announces: at most one signature in this time, and a phone that settles within the next gets
+// the last one again.
+static constexpr uint32_t ANNOUNCE_SPACING_MS = 5000;
+static constexpr uint32_t ANNOUNCE_KEEP_MS = 20000;
+// New frames per Bluetooth place: a burst, then one per refill (a phone relaying a crowd stays well below).
+static constexpr uint8_t LINK_BURST = 24;
+static constexpr uint32_t LINK_REFILL_MS = 200;
+// Frames without a signature, per sender they name (Noise handshakes and private messages).
+static constexpr uint8_t CLAIM_BURST = 10;
+static constexpr uint32_t CLAIM_REFILL_MS = 500;
 
 // Whether a note command carries text that is left after cleaning.
 static bool noteArgument(const BridgeRequest &request)
@@ -358,8 +367,8 @@ bool BitchatBridgeModule::ensureRuntime()
         return true;
     if (!nimbleBluetooth || !nimbleBluetooth->isActive() || nimbleBluetooth->isDeInit)
         return false;
-    memoryRequest("bridge-runtime", sizeof(Runtime) + sizeof(PeerTable) + sizeof(DedupCache<256>) + bleBufferSize(),
-                  std::max(sizeof(Runtime), sizeof(DedupCache<256>)));
+    memoryRequest("bridge-runtime", sizeof(Runtime) + sizeof(PeerTable) + sizeof(Runtime::Dedup) + bleBufferSize(),
+                  std::max(sizeof(Runtime), sizeof(Runtime::Dedup)));
     if (allocateBuffer(runtime) && allocateBuffer(runtime->peers) && allocateBuffer(runtime->dedup) && bleAllocateBuffers()) {
         bootDiagnostic("bridge-buffers-ready");
         return true;
@@ -1467,16 +1476,10 @@ bool BitchatBridgeModule::sign(uint8_t type, Bytes payload, uint8_t ttl)
     std::array<uint8_t, 64> signature;
     Ed25519::sign(signature.data(), identity.data(), signingPublic.data(), runtime->canonical.data.data(),
                   runtime->canonical.size);
-    if (encode(type, ownId, nullptr, timestamp, ttl, payload, {signature.data(), signature.size()}, runtime->working) !=
-        Result::Ok)
-        return false;
-    Digest id;
-    packetDigest(crypto, runtime->working.bytes(), id);
-    if (runtime->dedup->insert(id, millis(), DEDUP_MS) != Result::Ok) {
-        reject(Result::Full);
-        return false;
-    }
-    return true;
+    // Not kept in the cache of frames seen: what comes back with this bridge's own ID is dropped before it, so
+    // a full cache never stops the bridge from speaking.
+    return encode(type, ownId, nullptr, timestamp, ttl, payload, {signature.data(), signature.size()}, runtime->working) ==
+           Result::Ok;
 }
 
 void BitchatBridgeModule::originate(uint8_t type, Bytes payload, bool keep)
@@ -1590,7 +1593,10 @@ void BitchatBridgeModule::answerSync(const Packet &packet, uint16_t source)
 
 void BitchatBridgeModule::announce()
 {
-    if (!utc())
+    const uint32_t now = millis();
+    // One signature at most every few seconds, whatever asks for it: a device that keeps subscribing and leaving
+    // gets the one already signed (see work()).
+    if (!utc() || (runtime->announceSize && Throttle::isWithinTimespanMsAt(runtime->announceSignedAt, ANNOUNCE_SPACING_MS, now)))
         return;
     std::array<uint8_t, 150> payload{};
     char name[24];
@@ -1614,8 +1620,20 @@ void BitchatBridgeModule::announce()
         makeGatewayProof(crypto, ownId, nodeDB->getNodeNum(), textKey.data(), payload.data() + offset);
         offset += GATEWAY_PROOF;
     }
-    announcedAt = millis();
-    originate(1, {payload.data(), offset});
+    if (!sign(1, {payload.data(), offset}, 7))
+        return;
+    announcedAt = runtime->announceSignedAt = now;
+    runtime->announceSize = 0;
+    if (runtime->working.size <= runtime->announceFrame.size()) {
+        std::copy_n(runtime->working.data.begin(), runtime->working.size, runtime->announceFrame.begin());
+        runtime->announceSize = uint16_t(runtime->working.size);
+    }
+    // Every settled link hears this one, the newly settled ones included.
+    bleWelcomed(NO_LINK);
+    if (!bleBroadcast(runtime->working.bytes()))
+        reject(Result::Full);
+    else
+        ++originatedBle;
 }
 
 bool BitchatBridgeModule::queueRadio(Bytes payload, uint16_t port, uint8_t channel)
@@ -1667,7 +1685,7 @@ void BitchatBridgeModule::queueTunnel(Bytes frame, const Digest &id, bool persis
 }
 
 // Returns true when the frame cost a signature check, so the caller can pace the next one.
-bool BitchatBridgeModule::handleFrame(Bytes frame, uint16_t source, bool fromTunnel)
+bool BitchatBridgeModule::handleFrame(Bytes frame, uint16_t source, bool fromTunnel, uint8_t slot)
 {
     const uint32_t now = millis();
     Packet packet;
@@ -1706,6 +1724,11 @@ bool BitchatBridgeModule::handleFrame(Bytes frame, uint16_t source, bool fromTun
     // Every phone relays what it hears, so most arrivals are copies: drop them before the signature check.
     if (result == Result::Ok && runtime->dedup->contains(id, now, DEDUP_MS))
         result = Result::Duplicate;
+    // Each Bluetooth place has its own share of new frames, kept when a phone reconnects: one device cannot push
+    // everyone else's frames out of the cache. A share is drawn only by a frame that is taken.
+    auto *share = !fromTunnel && slot < runtime->linkShares.size() ? &runtime->linkShares[slot] : nullptr;
+    if (result == Result::Ok && share && !share->available(now, LINK_BURST, LINK_REFILL_MS))
+        result = Result::Full;
     if (result != Result::Ok) {
         reject(result);
         return false;
@@ -1714,12 +1737,21 @@ bool BitchatBridgeModule::handleFrame(Bytes frame, uint16_t source, bool fromTun
     result = runtime->peers->authenticate(crypto, frame, utc(), now, peer, !fromTunnel && packet.ttl == 7 ? source : NO_LINK);
     if (result == Result::Ok && !peer)
         result = Result::Unauthenticated;
-    if (result == Result::Ok)
-        result = runtime->dedup->insert(id, now, DEDUP_MS);
     if (result != Result::Ok) {
         reject(result);
         return true;
     }
+    // Per sender too, before the cache. A frame without a signature only names its sender, so it draws on a
+    // share of its own: frames that claim a phone cannot crowd out what the phone signs, nor the link that relays
+    // them.
+    if (packet.signedPacket() ? !peer->traffic.admit(now, 30) : !peer->claims.admit(now, CLAIM_BURST, CLAIM_REFILL_MS)) {
+        reject(Result::Full);
+        ++lost;
+        return true;
+    }
+    if (share)
+        share->admit(now, LINK_BURST, LINK_REFILL_MS);
+    runtime->dedup->insert(id, now, DEDUP_MS);
     ++acceptedBle;
     uint32_t other = 0;
     // Two bridges on one channel would duplicate every text: the higher node number stands by.
@@ -1730,11 +1762,6 @@ bool BitchatBridgeModule::handleFrame(Bytes frame, uint16_t source, bool fromTun
         !(conflictRefusedAt && Throttle::isWithinTimespanMsAt(conflictRefusedAt, STANDBY_REFUSED_MS, now))) {
         textConflict = true;
         conflictAt = now;
-    }
-    if (!peer->traffic.admit(now, 30)) {
-        reject(Result::Full);
-        ++lost;
-        return true;
     }
     // Addressed to this bridge: a private chat, from a phone nearby only. Never passed on, never tunneled.
     if (packet.directed() && packet.recipient == ownId) {
@@ -2197,13 +2224,21 @@ int32_t BitchatBridgeModule::work()
         tokens = std::min<uint32_t>(BUDGET_MS, tokens + std::min<uint32_t>(elapsed, 60000) / (settings.economy ? 100 : 10));
         lastBudget = now;
     }
-    // Signing costs CPU: announce to a phone that just subscribed, then only while someone listens.
-    if (bleNeedsAnnouncement() || (bleListeners() && !Throttle::isWithinTimespanMsAt(announcedAt, 20000, now)))
+    // Signing costs CPU: announce to a phone that just subscribed, then only while someone listens. A phone that
+    // settles while the last announce is recent gets that one, as it was signed.
+    if (runtime->announceSize && !Throttle::isWithinTimespanMsAt(runtime->announceSignedAt, ANNOUNCE_KEEP_MS, now))
+        runtime->announceSize = 0;
+    const uint16_t welcome = bleWelcome();
+    if (welcome != NO_LINK && runtime->announceSize && Throttle::isWithinTimespanMsAt(announcedAt, ANNOUNCE_KEEP_MS, now)) {
+        bleWelcomed(welcome);
+        bleSendTo({runtime->announceFrame.data(), runtime->announceSize}, welcome);
+    } else if (welcome != NO_LINK || (bleListeners() && !Throttle::isWithinTimespanMsAt(announcedAt, ANNOUNCE_KEEP_MS, now))) {
         announce();
+    }
     if (runtime->cryptoGate.admit(now, 30))
         for (unsigned frames = 0; frames < 4 && bleReceive(runtime->input); ++frames) {
             ++receivedBle;
-            if (handleFrame(runtime->input.frame.bytes(), runtime->input.link, false))
+            if (handleFrame(runtime->input.frame.bytes(), runtime->input.link, false, runtime->input.slot))
                 break;
         }
     blePoll();

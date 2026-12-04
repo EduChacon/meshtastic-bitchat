@@ -138,8 +138,10 @@ struct Peer {
     // The Bluetooth link it last announced itself on directly.
     uint16_t link = 0xffff;
     RateGate traffic;
-    // Frames that are not signed only name their sender: they get a smaller share of their own.
-    RateBucket claims;
+    // Frames that are not signed only name their sender: they get a smaller share of their own, one for each
+    // Bluetooth place they come through (the last one for the tunnel). Frames that name a phone from another link
+    // spend that link's share, never the one the phone's own frames use.
+    std::array<RateBucket, 4> claims;
     RateBucket lora;
     RateGate presence;
 };
@@ -154,9 +156,12 @@ class PeerTable
     // Identities that count as direct on one link: its phone, and the next one that takes the link number over.
     static constexpr size_t LINK_IDENTITIES = 2;
     // `link`: the Bluetooth link a phone announced itself on directly, else NO_LINK (LoRa, relayed by phones). At
-    // most LINK_IDENTITIES count as direct on one link; the others are kept as if relayed.
-    Result announce(Crypto &crypto, Bytes frame, uint64_t nowUtc, uint32_t now, Peer *&peer, uint16_t link = 0xffff);
-    Result authenticate(Crypto &crypto, Bytes frame, uint64_t nowUtc, uint32_t now, Peer *&peer, uint16_t link = 0xffff);
+    // most LINK_IDENTITIES count as direct on one link; the others are kept as if relayed. `openedAt`: millis() when
+    // the connection now on that link opened (0: unknown); identities announced on it before then are not counted.
+    Result announce(Crypto &crypto, Bytes frame, uint64_t nowUtc, uint32_t now, Peer *&peer, uint16_t link = 0xffff,
+                    uint32_t openedAt = 0);
+    Result authenticate(Crypto &crypto, Bytes frame, uint64_t nowUtc, uint32_t now, Peer *&peer, uint16_t link = 0xffff,
+                        uint32_t openedAt = 0);
     Peer *find(const PeerId &id);
     size_t size() const;
     bool nicknameShared(const Peer &peer) const;

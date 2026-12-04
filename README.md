@@ -136,8 +136,8 @@ explica a ponte em quatro mensagens curtas e vale também no `#mesh` do Bitchat.
 do Bitchat, esses comandos não mudam nada. O uso diário não exige o aplicativo Meshtastic; a
 exceção é a região do LoRa, que um rádio nunca configurado precisa receber uma vez, pelo
 aplicativo ou por um [pacote do país](docs/bridge/DEFAULTS.md#pacotes-por-país). Um link
-Bluetooth fica sempre livre para o aplicativo Meshtastic: os telefones Bitchat ocupam no máximo dois
-no ESP32 e um no nRF52.
+Bluetooth fica reservado ao aplicativo Meshtastic contra telefones Bitchat: eles ocupam no máximo dois
+no ESP32 e um no nRF52. Um aparelho que conecta sem entrar no Bitchat ainda pode ocupar esse link.
 
 ## Construção e documentação
 

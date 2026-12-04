@@ -21,6 +21,8 @@ bool bleAllocateBuffers();
 void bleReleaseBuffers();
 void bleConnect(uint16_t handle);
 void bleDisconnect(uint16_t handle);
+// millis() when the connection now on `handle` opened (never 0); 0 when there is none.
+uint32_t bleOpenedAt(uint16_t handle);
 // The Meshtastic app's link, once it writes or reads the mesh service: never counted as a Bitchat phone.
 void bleAppLink(uint16_t handle);
 // How many links the host stack holds; one always stays for the app (tests, and platforms that differ).

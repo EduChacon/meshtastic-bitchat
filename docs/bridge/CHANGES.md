@@ -163,7 +163,7 @@ telefone Bitchat enquanto não houver fonte confiável (aplicativo Meshtastic, G
 - a hora vem do primeiro anúncio assinado e direto (TTL 7) recebido por Bluetooth;
 - nunca é aceita hora anterior à última hora confiável conhecida, gravada a cada hora, nem
   anterior à data de compilação do firmware; depois da `1.0.0-beta.19`, essa marca vai no máximo
-  até dez anos depois da compilação;
+  até dez anos depois da compilação, e uma hora confiável menor a substitui e é gravada logo;
 - depois de definida, a hora só avança; anúncio mais antigo é ignorado;
 - quando uma fonte confiável reaparece, ela prevalece;
 - enquanto não há hora, o anúncio Bluetooth alterna a cada 20 s entre o serviço Bitchat e o

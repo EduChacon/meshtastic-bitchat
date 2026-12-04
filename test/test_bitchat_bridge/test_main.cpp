@@ -229,6 +229,11 @@ static void identitiesAndText()
         CHECK(cleanText(utf8("ab\xc3\xa7\xc3\xa3o"), kept, sizeof(kept), 4) == 4 && std::string(kept) == "ab\xc3\xa7");
         CHECK(cleanText(utf8("ab\xc3\xa7\xc3\xa3o"), kept, sizeof(kept), 3) == 2);
         CHECK(cleanText(utf8("bad \xc3"), kept, sizeof(kept), 15) == 0 && kept[0] == 0);
+        // The line breaks the apps show (U+2028, U+2029, U+0085) are spaces too: no "[bridge]" line can be made up.
+        CHECK(cleanText(utf8("a\xe2\x80\xa8\xe2\x80\xa9[bridge]\xc2\x85"
+                             "c"),
+                        kept, sizeof(kept), 15) == 12 &&
+              std::string(kept) == "a [bridge] c");
         CHECK(batteryPercent(0) == -1 && batteryPercent(5000) == -1 && batteryPercent(3000) == 0 && batteryPercent(4200) == 100 &&
               batteryPercent(4300) == 100 && batteryPercent(3800) == 50 && batteryPercent(3700) == 30);
         // Range test texts.
@@ -315,6 +320,12 @@ static void identitiesAndText()
     CHECK(cleanLabel(utf8("Ana"), label, sizeof(label)) == 3 && !std::strcmp(label, "Ana"));
     CHECK(cleanLabel(utf8(" [MT x]:\n Jo\xc3\xa3o  "), label, sizeof(label)) == 11 && !std::strcmp(label, " MT x Jo\xc3\xa3o"));
     CHECK(cleanLabel({malformed, sizeof(malformed)}, label, sizeof(label)) == 0);
+    // Nor do the line breaks the apps show: each is a space.
+    CHECK(cleanLabel(utf8("x\xe2\x80\xa8\xe2\x80\xa9"
+                          "bob\xc2\x85"
+                          "!"),
+                     label, sizeof(label)) == 7 &&
+          !std::strcmp(label, "x bob !"));
     CHECK(cleanLabel(utf8("\xc3\xa3\xc3\xa3\xc3\xa3"), label, 6) == 4);
     std::string longName(80, 'n');
     CHECK(cleanLabel(utf8(longName.c_str()), label, sizeof(label)) == LABEL_LIMIT);

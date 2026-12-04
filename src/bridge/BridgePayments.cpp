@@ -33,6 +33,9 @@ constexpr uint32_t ANNOUNCE_WAIT_MS = 45000;
 constexpr uint32_t REFUSAL_GRACE_MS = 15000;
 // This radio refuses parts that make no payment once in this time at most.
 constexpr uint32_t PAY_REFUSAL_MS = 60000;
+// Answers to payments heard on LoRa, whatever they say: three in a row, then one a minute.
+constexpr uint8_t PAY_ANSWER_BURST = 3;
+constexpr uint32_t PAY_ANSWER_MS = 60000;
 
 // At most `limit` bytes of UTF-8, cut between characters.
 size_t clip(const char *text, size_t limit, char *out, size_t capacity)
@@ -279,12 +282,14 @@ void BitchatBridgeModule::paymentAnswered(const PayHeard &heard, uint32_t from, 
         return;
     }
     // A direct message Meshtastic decrypted with the sender's key (PKI) comes from that node; its name is
-    // the one this radio knows. A broadcast proves nothing.
+    // the one this radio knows, cleaned as any label so it cannot start a line of its own. A broadcast proves nothing.
     char name[40] = "";
     const auto *node = nodeDB->getMeshNode(from);
     const bool trusted = pki && node && node->has_user;
     if (trusted)
-        snprintf(name, sizeof(name), "%s", node->user.long_name);
+        cleanLabel({reinterpret_cast<const uint8_t *>(node->user.long_name),
+                    strnlen(node->user.long_name, sizeof(node->user.long_name))},
+                   name, sizeof(name));
     if (!name[0])
         snprintf(name, sizeof(name), "!%08lx", static_cast<unsigned long>(from));
     // A checked answer beats an unchecked one, which anyone on the channel could write; then delivered
@@ -434,17 +439,19 @@ PayOutcome BitchatBridgeModule::checkPayment(const PayHeard &heard, uint64_t &am
     else if (result == Result::Ok)
         result = Result::Policy;
     // Junk made to look old is junk: anyone on the channel can send it, and Late goes to everyone.
-    if (result == Result::Expired)
-        return signedByPayer(crypto, heard.announce, announced, heard.message, message) ? PayOutcome::Late : PayOutcome::Invalid;
-    if (result != Result::Ok || !peer)
+    const bool late = result == Result::Expired;
+    if (late ? !signedByPayer(crypto, heard.announce, announced, heard.message, message) : (result != Result::Ok || !peer))
         return PayOutcome::Invalid;
-    // The same rule as where it came from: only a token, and only a locked one on a channel anyone may read.
+    // The same rule as where it came from, late or not: only a token, and only a locked one on a channel anyone may
+    // read. Anyone can sign a text of their own, and a late one would otherwise be told to everyone.
     std::unique_ptr<CashuWork> work;
     Bytes text;
     CashuToken token;
     if (!allocateBuffer(work) || !messageText(message, work->text, sizeof(work->text), text) ||
         findCashu(text, work->scratch, token) != CashuFound::Token || (token.unlocked() && !channelPrivate()))
         return PayOutcome::Invalid;
+    if (late)
+        return PayOutcome::Late;
     amount = token.amount;
     snprintf(unit, unitSize, "%s", token.unit);
     char label[LABEL_LIMIT + 8];
@@ -459,6 +466,9 @@ void BitchatBridgeModule::deliverPayment(const PayHeard &heard, uint32_t from)
     uint64_t amount = 0;
     char unit[13] = "sat", payer[LABEL_LIMIT + 1] = "";
     PayOutcome outcome = checkPayment(heard, amount, unit, sizeof(unit), payer, sizeof(payer));
+    // The message as it came, to answer it once (below): taken now, as forget() clears the parts.
+    Digest answerId;
+    crypto.hash(heard.message, answerId);
     Digest announceId, messageId;
     if (outcome == PayOutcome::Delivered && (packetDigest(crypto, heard.announce, announceId) != Result::Ok ||
                                              packetDigest(crypto, heard.message, messageId) != Result::Ok))
@@ -494,16 +504,26 @@ void BitchatBridgeModule::deliverPayment(const PayHeard &heard, uint32_t from)
     const bool direct = payerNode && payerNode->user.public_key.size == 32 && config.security.private_key.size == 32;
     // Parts that make no payment can come from anyone on the channel, as many as they like: a refusal goes only to a
     // node whose key this radio knows, never to everyone, and once a minute at most, so junk buys no airtime here.
-    if (outcome == PayOutcome::Invalid && (!direct || !payRefusals.admit(now, PAY_REFUSAL_MS)))
+    if (outcome == PayOutcome::Invalid && !direct)
         return;
-    uint8_t key[8]{};
-    write32(key, nodeDB->getNodeNum());
-    Runtime::PayItem ack;
-    makePayAck(heard.id, outcome, phones, key, nullptr, ack.datagram);
     if (!allocateBuffer(runtime->pay)) {
         reject(Result::Full);
         return;
     }
+    // A message is answered once: a copy heard again (its parts later, or under another payment number) gets nothing
+    // and spends nothing. Every answer, whatever it says, draws on one budget, three in a row and then one a minute:
+    // anyone can sign a payment of their own, or replay one heard on the channel.
+    static_assert(PAY_ANSWER_BURST + DEDUP_MS / PAY_ANSWER_MS + 1 <= Runtime::PayState::ANSWERED,
+                  "every message answered within the cache time stays known");
+    if (runtime->pay->answered.contains(answerId, now, DEDUP_MS) || !payAnswers.available(now, PAY_ANSWER_BURST, PAY_ANSWER_MS) ||
+        (outcome == PayOutcome::Invalid && !payRefusals.admit(now, PAY_REFUSAL_MS)))
+        return;
+    payAnswers.admit(now, PAY_ANSWER_BURST, PAY_ANSWER_MS);
+    runtime->pay->answered.insert(answerId, now, DEDUP_MS);
+    uint8_t key[8]{};
+    write32(key, nodeDB->getNodeNum());
+    Runtime::PayItem ack;
+    makePayAck(heard.id, outcome, phones, key, nullptr, ack.datagram);
     // The payer's bridge may not know this node's key yet and then cannot read the direct message: the
     // broadcast goes too, and the checked answer wins when both arrive.
     if (direct) {

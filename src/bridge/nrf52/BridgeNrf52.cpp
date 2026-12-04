@@ -410,6 +410,10 @@ int ble_gap_conn_find(uint16_t handle, ble_gap_conn_desc *out)
     out->conn_handle = handle;
     out->conn_itvl = connection->getConnectionInterval();
     out->sec_state.encrypted = connection->secured();
+    // Mode 1, level 3 or 4: paired with the PIN (MITM protection). Level 2 is "Just Works", which bonds too and which
+    // any device nearby can do.
+    const auto mode = connection->getSecureMode();
+    out->sec_state.authenticated = mode.sm == 1 && mode.lv >= 3;
     out->sec_state.bonded = connection->bonded();
     return 0;
 }

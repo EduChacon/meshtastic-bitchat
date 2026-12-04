@@ -288,9 +288,26 @@ int main()
     fakeBonded = {9};
     blePoll();
     assert(server.disconnected.size() == 2);
+    // A bond made without the PIN ("Just Works") proves nothing: any device nearby can make one, so it is let go.
     fakeBonded.clear();
+    fakeJustWorks = {9};
     blePoll();
     assert(server.disconnected.size() == 3 && server.disconnected[2] == 9 && !bleAdvertise());
+    fakeJustWorks.clear();
+    // Each connection keeps when it opened, never 0 (0 when the link number is free): identities announced on a link
+    // number before the connection now on it are told apart from its own.
+    bleDisconnect(9);
+    assert(bleOpenedAt(9) == 0 && bleOpenedAt(NO_LINK) == 0);
+    fakeNow += 5;
+    bleConnect(9);
+    assert(bleOpenedAt(9) == fakeNow);
+    bleDisconnect(9);
+    const uint32_t kept = fakeNow;
+    fakeNow = 0;
+    bleConnect(9);
+    assert(bleOpenedAt(9) == 1);
+    bleDisconnect(9);
+    fakeNow = kept;
     // Bluetooth starting again forgets who held the links.
     bleDetach();
     bleAttach(&server);

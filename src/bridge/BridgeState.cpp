@@ -27,7 +27,8 @@ bool PeerTable::nicknameShared(const Peer &peer) const
     return false;
 }
 
-Result PeerTable::announce(Crypto &crypto, Bytes frame, uint64_t nowUtc, uint32_t now, Peer *&peer, uint16_t link)
+Result PeerTable::announce(Crypto &crypto, Bytes frame, uint64_t nowUtc, uint32_t now, Peer *&peer, uint16_t link,
+                           uint32_t openedAt)
 {
     peer = nullptr;
     Packet p;
@@ -97,11 +98,14 @@ Result PeerTable::announce(Crypto &crypto, Bytes frame, uint64_t nowUtc, uint32_
     existing->announcement = announcement;
     existing->seenAt = now;
     // Direct only for a phone on its own link, and only a few per link: one device announcing many identities
-    // over its link gets no more protected places than a phone.
+    // over its link gets no more protected places than a phone. Only identities announced since the connection now
+    // on the link opened count: a handle number is reused once a phone leaves, and the identities of the device
+    // that held it before must not keep the next phone out.
     if (link != 0xffff && !announcement.gateway) {
         size_t others = 0;
         for (const auto &entry : entries)
-            others += &entry != existing && entry.used && entry.link == link && direct(entry);
+            others += &entry != existing && entry.used && entry.link == link && direct(entry) &&
+                      (!openedAt || int32_t(entry.directAt - openedAt) >= 0);
         if (others < LINK_IDENTITIES) {
             existing->directAt = now ? now : 1;
             existing->link = link;
@@ -111,7 +115,8 @@ Result PeerTable::announce(Crypto &crypto, Bytes frame, uint64_t nowUtc, uint32_
     return Result::Ok;
 }
 
-Result PeerTable::authenticate(Crypto &crypto, Bytes frame, uint64_t nowUtc, uint32_t now, Peer *&peer, uint16_t link)
+Result PeerTable::authenticate(Crypto &crypto, Bytes frame, uint64_t nowUtc, uint32_t now, Peer *&peer, uint16_t link,
+                               uint32_t openedAt)
 {
     peer = nullptr;
     Packet p;
@@ -119,7 +124,7 @@ Result PeerTable::authenticate(Crypto &crypto, Bytes frame, uint64_t nowUtc, uin
     if (result != Result::Ok)
         return result;
     if (p.type == 1)
-        return announce(crypto, frame, nowUtc, now, peer, link);
+        return announce(crypto, frame, nowUtc, now, peer, link, openedAt);
     if (nowUtc == 0)
         return Result::NoClock;
     if (!fresh(p.timestamp, nowUtc))

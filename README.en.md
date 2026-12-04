@@ -135,8 +135,9 @@ also works in Bitchat `#mesh`. `!bridge who` (or `!ponte quem`) lists the names 
 six hours, in both places too.
 Coming from another radio or from Bitchat, these commands change nothing. Daily use does not
 need the Meshtastic app; the exception is the LoRa region, which a radio that was never
-configured must receive once. One Bluetooth link is always left for the Meshtastic app: Bitchat
-phones take at most two on ESP32 and one on nRF52.
+configured must receive once. One Bluetooth link is kept from Bitchat phones for the Meshtastic app:
+they take at most two on ESP32 and one on nRF52. A device that connects without joining Bitchat can
+still take that link.
 
 ## Build and documentation
 

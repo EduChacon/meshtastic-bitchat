@@ -137,6 +137,8 @@ class BitchatBridgeModule : public MeshModule, private concurrency::OSThread
     bitchat::RateGate paymentReplies;
     // Refusals of a payment heard on LoRa: one a minute at most, and only to a node whose key this radio knows.
     bitchat::RateGate payRefusals;
+    // Every answer to a payment heard on LoRa (see deliverPayment()).
+    bitchat::RateBucket payAnswers;
     // Payment answers sent in a row while text waits; the text goes after two.
     uint8_t answersAhead = 0;
     bool wasActive = false;
@@ -220,6 +222,9 @@ class BitchatBridgeModule : public MeshModule, private concurrency::OSThread
             // Confirmations and requests for missing parts, sent before anything else; `to` is a node for
             // an ack sent as a direct message.
             bitchat::BoundedQueue<PayItem, 3> control;
+            // Payment messages answered lately, by the hash of the frame as it came.
+            static constexpr size_t ANSWERED = 8;
+            bitchat::DedupCache<ANSWERED> answered;
         };
         std::unique_ptr<PayState> pay;
         std::unique_ptr<bitchat::PaySender> payOut;
@@ -230,6 +235,9 @@ class BitchatBridgeModule : public MeshModule, private concurrency::OSThread
         bitchat::RateGate radioGate, cryptoGate;
         // New frames each Bluetooth place may bring in (see handleFrame()).
         std::array<bitchat::RateBucket, 4> linkShares{};
+        // Private traffic each Bluetooth place may send through the tunnel. Those frames only name their sender:
+        // charged to the phone they name, they could use up the share its own signed text goes to LoRa with.
+        std::array<bitchat::RateBucket, 4> opaqueShares{};
         // The bridge's last announce as signed, for a phone that settles soon after; 0 none.
         uint16_t announceSize = 0;
         uint32_t announceSignedAt = 0;

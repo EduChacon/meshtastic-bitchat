@@ -69,6 +69,9 @@ struct Connection {
     uint32_t joined = 0;
     // Asked to leave, to keep the app's place.
     bool released = false;
+    // millis() when this connection opened, never 0: identities announced on the handle before it were another
+    // device's (handle numbers are reused).
+    uint32_t openedAt = 0;
 };
 static std::array<Connection, LINKS> connections;
 static constexpr uint8_t NO_FRAME = 255;
@@ -585,6 +588,7 @@ void bleConnect(uint16_t handle)
             if (connections[index].handle == NO_LINK) {
                 connections[index] = {};
                 connections[index].handle = handle;
+                connections[index].openedAt = millis() ? millis() : 1;
                 ++connects;
                 added = true;
                 if (links) {
@@ -621,6 +625,15 @@ void bleDisconnect(uint16_t handle)
         link->subscribed = false;
         links->clear(*link);
     }
+}
+
+uint32_t bleOpenedAt(uint16_t handle)
+{
+    concurrency::LockGuard guard(&lock);
+    for (const auto &connection : connections)
+        if (handle != NO_LINK && connection.handle == handle)
+            return connection.openedAt;
+    return 0;
 }
 
 void bleConfigure(bool on, bool native, bool lowPower)
@@ -845,7 +858,9 @@ static bool sendChunk(size_t index)
 
 // One of the stack's links always stays for the Meshtastic app: without it, phones nearby could keep the radio's
 // owner out, on a radio without a screen out of every setting. The newest Bitchat link beyond the others gives way.
-// A link the app uses, or a phone bonded to the radio (the owner's), never counts as Bitchat.
+// A link the app uses, or a phone bonded to the radio with the PIN (the owner's), never counts as Bitchat. A bond
+// without it ("Just Works") is anyone's to make, so it counts. A device that connects and never joins Bitchat is
+// not seen here at all: it can still take the place.
 static void keepAppPlace()
 {
     struct Candidate {
@@ -868,7 +883,8 @@ static void keepAppPlace()
     const Candidate *newest = nullptr;
     for (size_t i = 0; i < count; ++i) {
         ble_gap_conn_desc desc{};
-        if (ble_gap_conn_find(candidates[i].handle, &desc) == 0 && desc.sec_state.encrypted && desc.sec_state.bonded)
+        if (ble_gap_conn_find(candidates[i].handle, &desc) == 0 && desc.sec_state.encrypted && desc.sec_state.authenticated &&
+            desc.sec_state.bonded)
             continue;
         ++phones;
         if (!newest || int32_t(candidates[i].joined - newest->joined) > 0)

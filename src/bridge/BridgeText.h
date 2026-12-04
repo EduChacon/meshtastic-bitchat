@@ -83,7 +83,8 @@ bool parseBridgeCommand(Bytes text, BridgeRequest &out);
 // "!bridge" or "!ponte" in any letter case asks for a self-test; " reset" after
 // it restarts the Bluetooth links.
 Command bridgeCommand(Bytes text);
-// Text for a note or an SOS: valid UTF-8, control characters dropped, cut on a character boundary.
+// Text for a note or an SOS: valid UTF-8, line breaks (U+0085, U+2028 and U+2029 too) and tabs as one space, other
+// control characters dropped, cut on a character boundary.
 size_t cleanText(Bytes text, char *output, size_t capacity, size_t limit);
 // A rough charge for a lithium cell from its voltage; -1 when the reading is not a battery's.
 int batteryPercent(uint16_t millivolts);
@@ -109,6 +110,8 @@ Result foreignTextForLoRa(const Packet &packet, Bytes text, Bytes poster, char *
                           Bytes &body);
 // LoRa text that came from the other network, "MC name: text": the marked name and where the text starts.
 bool crossedLoRaText(Bytes text, Bytes &name, Bytes &body);
+// A name to put before text: valid UTF-8, without brackets, colons or control characters, U+0085, U+2028 and U+2029
+// as one space, at most LABEL_LIMIT bytes.
 size_t cleanLabel(Bytes name, char *output, size_t capacity);
 // Line breaks and other control characters as spaces (U+0085, U+2028 and U+2029 too, byte for byte), so the label
 // stays in front of the text it belongs to and no second speaker can be made up. `text` is valid UTF-8.

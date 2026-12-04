@@ -21,11 +21,15 @@ struct ble_gap_conn_desc {
 inline uint16_t fakeMtu = 185;
 // Links that paired with the radio and kept the bond (the owner's phone).
 inline std::vector<uint16_t> fakeBonded;
+// Links that bonded without the PIN ("Just Works"): encrypted and bonded, not authenticated.
+inline std::vector<uint16_t> fakeJustWorks;
 inline int ble_gap_conn_find(uint16_t handle, ble_gap_conn_desc *out)
 {
     *out = ble_gap_conn_desc{handle};
     if (std::find(fakeBonded.begin(), fakeBonded.end(), handle) != fakeBonded.end())
         out->sec_state.encrypted = out->sec_state.authenticated = out->sec_state.bonded = 1;
+    else if (std::find(fakeJustWorks.begin(), fakeJustWorks.end(), handle) != fakeJustWorks.end())
+        out->sec_state.encrypted = out->sec_state.bonded = 1;
     return 0;
 }
 inline uint16_t ble_att_mtu(uint16_t)

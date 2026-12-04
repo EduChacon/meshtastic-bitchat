@@ -212,6 +212,17 @@ Command bridgeCommand(Bytes text)
     return request.command;
 }
 
+// U+0085 (next line), U+2028 (line separator) and U+2029 (paragraph separator): the apps show each as a line break.
+// The size of the one at `text`, else 0.
+static size_t unicodeBreak(const uint8_t *text, size_t left)
+{
+    if (left >= 2 && text[0] == 0xc2 && text[1] == 0x85)
+        return 2;
+    if (left >= 3 && text[0] == 0xe2 && text[1] == 0x80 && (text[2] == 0xa8 || text[2] == 0xa9))
+        return 3;
+    return 0;
+}
+
 size_t cleanText(Bytes text, char *output, size_t capacity, size_t limit)
 {
     size_t size = 0;
@@ -220,9 +231,12 @@ size_t cleanText(Bytes text, char *output, size_t capacity, size_t limit)
         for (size_t i = 0; i < text.size; ++i) {
             const uint8_t c = text.data[i];
             // a line break or a tab separates words; other control characters are dropped
-            if (c == '\n' || c == '\r' || c == '\t') {
+            const size_t lineBreak = unicodeBreak(text.data + i, text.size - i);
+            if (c == '\n' || c == '\r' || c == '\t' || lineBreak) {
                 if (size && output[size - 1] != ' ' && size < limit)
                     output[size++] = ' ';
+                if (lineBreak)
+                    i += lineBreak - 1;
                 continue;
             }
             if (c < 0x20 || c == 0x7f)
@@ -414,7 +428,14 @@ size_t cleanLabel(Bytes name, char *output, size_t capacity)
     if (validUtf8(name)) {
         for (size_t i = 0; i < name.size; ++i) {
             const uint8_t c = name.data[i];
-            // Brackets and colons delimit labels; control characters could forge a second line.
+            // Brackets and colons delimit labels; control characters could forge a second line, and so could the
+            // Unicode line breaks, which become a space.
+            if (const size_t lineBreak = unicodeBreak(name.data + i, name.size - i)) {
+                if (size && output[size - 1] != ' ' && size < limit)
+                    output[size++] = ' ';
+                i += lineBreak - 1;
+                continue;
+            }
             if (c < 0x20 || c == 0x7f || c == '[' || c == ']' || c == ':')
                 continue;
             size_t length = c < 0x80 ? 1 : c < 0xe0 ? 2 : c < 0xf0 ? 3 : 4;
@@ -435,11 +456,7 @@ void plainLine(char *text, size_t size)
 {
     auto *c = reinterpret_cast<uint8_t *>(text);
     for (size_t i = 0; i < size; ++i) {
-        size_t run = c[i] < 0x20 || c[i] == 0x7f ? 1 : 0;
-        if (c[i] == 0xc2 && i + 1 < size && c[i + 1] == 0x85)
-            run = 2;
-        else if (c[i] == 0xe2 && i + 2 < size && c[i + 1] == 0x80 && (c[i + 2] == 0xa8 || c[i + 2] == 0xa9))
-            run = 3;
+        size_t run = c[i] < 0x20 || c[i] == 0x7f ? 1 : unicodeBreak(c + i, size - i);
         if (run) {
             std::memset(c + i, ' ', run);
             i += run - 1;

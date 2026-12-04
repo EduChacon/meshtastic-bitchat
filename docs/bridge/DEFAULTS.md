@@ -253,9 +253,11 @@ explica os modos de PIN. Em ESP32, Wi-Fi habilitado impede o Bluetooth nesta bas
 mudar ajustes, e com a ponte isso vale também enquanto o aplicativo do dono está conectado (ver
 [SECURITY.md](SECURITY.md)).
 
-Um link Bluetooth fica sempre livre para o aplicativo Meshtastic: os telefones Bitchat ocupam no
+Um link Bluetooth fica reservado ao aplicativo Meshtastic contra telefones Bitchat: eles ocupam no
 máximo dois no ESP32 e um no nRF52. Com esses ocupados, o rádio anuncia como o firmware original, e
-um telefone Bitchat a mais que conecte mesmo assim é desligado.
+um telefone Bitchat a mais que conecte mesmo assim é desligado. Um telefone pareado com o PIN conta
+como do dono; um vínculo sem PIN ("Just Works") conta como telefone Bitchat. Um aparelho que conecta
+e nunca entra no Bitchat não é contado e ainda pode ocupar o link do aplicativo.
 
 A partir da `1.0.0-beta.5`:
 

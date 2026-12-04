@@ -289,7 +289,9 @@ static void cashuTunnel(const Phone &ana, const Phone &bia, const PeerId &bridge
     run(5000);
     CHECK(lastSaid().rfind("[bridge] Levando", 0) == 0);
     // A direct message Meshtastic decrypted with the sender's key names that node at once.
-    strcpy(fakeNodeDB.nodes[0x00005ead].user.long_name, "Casa do Pai");
+    // (its name cleaned as any label: a line break the apps show, U+2028, is a space)
+    strcpy(fakeNodeDB.nodes[0x00005ead].user.long_name, "Casa\xe2\x80\xa8"
+                                                        "do Pai");
     write32(key, 0x00005ead);
     makePayAck(heard.id, PayOutcome::Delivered, 2, key, nullptr, ack);
     payFrom(0x00005ead, ack, fakeNodeDB.number, true);
@@ -401,7 +403,9 @@ static void cashuTunnel(const Phone &ana, const Phone &bia, const PeerId &bridge
     // Parts that make no payment, which anyone on the channel can send, buy no airtime: a refusal goes only to a node
     // whose key this radio knows, as a direct message, once a minute at most, and never to everyone.
     const auto junkFrom = [&](NodeNum node, uint32_t id) {
-        static const uint8_t junk[12] = {1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12};
+        uint8_t junk[12] = {1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12};
+        // a message of its own each time: the same one is answered once
+        write32(junk + 8, id);
         PaySender sender;
         CHECK(sender.start(id, {junk, 6}, {junk + 6, 6}, 0));
         PayDatagram part;
@@ -423,10 +427,11 @@ static void cashuTunnel(const Phone &ana, const Phone &bia, const PeerId &bridge
     junkFrom(0x4444, 0x1003);
     run(3000);
     CHECK(payPackets().empty());
-    run(60000);
+    // Three answers went out in a row (two deliveries and the refusal); the next come one a minute.
+    run(120000);
     // Answers go ahead of text waiting for LoRa, two in a row at most: here a delivery (to the payer's bridge and to
     // everyone) and a refusal, all three queued while Bia's text waits.
-    // Twice, a minute apart: the count starts again once the text is sent.
+    // Twice, two minutes apart (two answers each time): the count starts again once the text is sent.
     for (const uint32_t round : {0x55667799u, 0x5566779au}) {
         fakeRadio.clear();
         const std::string waiting = round & 1 ? "texto na fila" : "outro texto na fila";
@@ -449,7 +454,7 @@ static void cashuTunnel(const Phone &ana, const Phone &bia, const PeerId &bridge
         }
         CHECK(radio() == std::vector<std::string>{"bia: " + waiting});
         CHECK(answers == 3 && answersFirst == 2);
-        run(60000);
+        run(120000);
     }
     // Too late for the phones: the payer's bridge hears why, but only about a payment its payer signed. Junk made
     // to look old is junk as above: nothing to everyone, a refusal only to a node whose key this radio knows.
@@ -480,6 +485,60 @@ static void cashuTunnel(const Phone &ana, const Phone &bia, const PeerId &bridge
         CHECK(parts.size() == 1 && parts[0].to == NODENUM_BROADCAST);
         CHECK(readPayAnswer({parts[0].decoded.payload.bytes, parts[0].decoded.payload.size}, told) && told.kind == PayKind::Ack &&
               told.id == 0x2010 && told.outcome == PayOutcome::Late);
+        fakeRadio.clear();
+    }
+    const auto sendPayment = [&](NodeNum node, uint32_t id, const Frame &announce, const Frame &message) {
+        PaySender s;
+        CHECK(s.start(id, announce.bytes(), message.bytes(), 0));
+        while (s.next(d))
+            payFrom(node, d);
+        run(3000);
+    };
+    // A payment is answered once. The same message heard again, under another payment number at once or later when
+    // it is too late for the phones, gets no second answer: replaying a real payment buys no airtime.
+    {
+        run(120000);
+        fakeRadio.clear();
+        const Frame ruiAgain = rui.announce(), ruiPaid = rui.sayCompressed(locked);
+        sendPayment(0x4444, 0x3001, ruiAgain, ruiPaid);
+        parts = payPackets();
+        CHECK(parts.size() == 2 && readPayAnswer({parts[0].decoded.payload.bytes, parts[0].decoded.payload.size}, told) &&
+              told.id == 0x3001 && told.outcome == PayOutcome::Delivered);
+        fakeRadio.clear();
+        sendPayment(0x4444, 0x3002, ruiAgain, ruiPaid);
+        CHECK(payPackets().empty());
+        run(125000);
+        sendPayment(0x4444, 0x3003, ruiAgain, ruiPaid);
+        CHECK(payPackets().empty());
+    }
+    // Late, the payer's own signature is not enough: anyone can sign a text of their own. It must be a token the
+    // channel allows, as a fresh payment must, or it is refused as junk (to a node whose key this radio knows).
+    {
+        Phone leo("leo", 13);
+        const Frame leoAnnounce = leo.announce(), leoText = leo.say("nada de token aqui");
+        run(185000);
+        fakeRadio.clear();
+        sendPayment(0x4444, 0x3010, leoAnnounce, leoText);
+        parts = payPackets();
+        CHECK(parts.size() == 1 && parts[0].to == 0x4444);
+        CHECK(readPayAnswer({parts[0].decoded.payload.bytes, parts[0].decoded.payload.size}, told) && told.kind == PayKind::Ack &&
+              told.id == 0x3010 && told.outcome == PayOutcome::Invalid);
+    }
+    // All answers share one budget: a burst of payments, each signed by its payer, gets three answers, then one a
+    // minute.
+    {
+        run(180000);
+        fakeRadio.clear();
+        for (uint32_t i = 0; i < 5; ++i)
+            sendPayment(0x7777, 0x3100 + i, eva.announce(), eva.sayCompressed(locked));
+        CHECK(payPackets().size() == 3);
+        fakeRadio.clear();
+        run(60000);
+        for (uint32_t i = 5; i < 7; ++i)
+            sendPayment(0x7777, 0x3100 + i, eva.announce(), eva.sayCompressed(locked));
+        parts = payPackets();
+        CHECK(parts.size() == 1 && readPayAnswer({parts[0].decoded.payload.bytes, parts[0].decoded.payload.size}, told) &&
+              told.id == 0x3105 && told.outcome == PayOutcome::Delivered);
         fakeRadio.clear();
     }
     // A token piece without its name, from LoRa text, does not reach Bitchat.
@@ -1376,6 +1435,27 @@ int main()
         for (const auto &packet : fakeRadio)
             fragments += packet.decoded.portnum == meshtastic_PortNum_PRIVATE_APP && packet.channel == 2;
         CHECK(radio().empty() && fragments >= 1);
+        // With private traffic on, frames without a signature that name Ana, sent from Caio's link, go through the
+        // tunnel on that link's share, not on Ana's: her signed text still goes to LoRa.
+        CHECK(bridge->setPrivateTunnel(true));
+        run(10000);
+        fakeRadio.clear();
+        for (int i = 0; i < 8; ++i) {
+            std::array<uint8_t, 40> junk{};
+            junk[0] = uint8_t(i);
+            Frame forged;
+            CHECK(encode(0x11, ana.id, &bia.id, nowUtc(), 7, {junk.data(), junk.size()}, {}, forged) == Result::Ok);
+            caio.write(forged, caio.handle);
+            run(40);
+        }
+        ana.write(ana.say("assinado por mim"));
+        // (after the private frames, within the radio's airtime budget)
+        run(30000);
+        size_t tunneled = 0;
+        for (const auto &packet : fakeRadio)
+            tunneled += packet.decoded.portnum == meshtastic_PortNum_PRIVATE_APP && packet.channel == 2;
+        CHECK(radio() == std::vector<std::string>{"ana: assinado por mim"} && tunneled >= 4);
+        CHECK(bridge->setPrivateTunnel(false));
         CHECK(bridge->setChannel(true, 255));
         tunnel = {};
         tunnel.index = 2;
@@ -1387,6 +1467,18 @@ int main()
     run(3000);
     CHECK(radio() == std::vector<std::string>{"ana: oi bia: mentira"});
     fakeRadio.clear();
+    // Nor can a line break the apps show (U+2028 here; U+0085 and U+2029 too) in a nickname.
+    {
+        Phone mal("x\xe2\x80\xa8"
+                  "bob",
+                  30);
+        caio.write(mal.announce({}, 6), caio.handle);
+        run(200);
+        caio.write(mal.say("devo 50 a ela"), caio.handle);
+        run(3000);
+        CHECK(radio() == std::vector<std::string>{"x bob: devo 50 a ela"});
+        fakeRadio.clear();
+    }
     // Like text typed in the Meshtastic app, the radio repeats chat text until it hears it relayed, but only with a
     // relaying neighbour heard lately: not for a muted client, a node heard over the internet, hours ago or further
     // away, nor with a hop limit of 0 that nobody would relay.
@@ -1696,6 +1788,20 @@ int main()
     // Anyone may claim to be a bridge: the line keeps who posted it, here the bridge "LoRa bridge 2".
     CHECK(radio() == std::vector<std::string>{"MC Maria (2): oi do MeshCore"});
     fakeRadio.clear();
+    // Line breaks the apps show (U+0085, U+2028, U+2029) become spaces in the marked name and in the poster's.
+    {
+        Phone poster("Lu\xc2\x85"
+                     "Bob",
+                     31);
+        std::array<uint8_t, 2 + GATEWAY_PROOF> bridgeTlv{GATEWAY_TLV, GATEWAY_PROOF};
+        makeGatewayProof(crypto, poster.id, fakeNodeDB.number + 2, key.data(), bridgeTlv.data() + 2);
+        caio.write(poster.announce({bridgeTlv.data(), bridgeTlv.size()}, 6), caio.handle);
+        run(200);
+        caio.write(poster.say("[MC Ma\xe2\x80\xa9ria] de novo"), caio.handle);
+        run(3000);
+        CHECK(radio() == std::vector<std::string>{"MC Ma ria (Lu Bob): de novo"});
+        fakeRadio.clear();
+    }
     // Text that already crossed, in either marking, stays where it is.
     caio.write(other.say("[MC MT Node Fixo] de volta"), caio.handle);
     caio.write(other.say("[MC Maria] MT Node Fixo: de volta"), caio.handle);
@@ -1717,10 +1823,12 @@ int main()
     caio.write(other.announce({lower.data(), lower.size()}, 6), caio.handle);
     run(200);
     CHECK(std::string(bridge->status()) == "Standby: other bridge");
-    ana.write(ana.say("em espera"));
+    // (a line break, and a U+2028 that the 20 bytes kept for the check cut in the middle)
+    ana.write(ana.say("em\nespera, linha 1\xe2\x80\xa8"
+                      "dois"));
     run(200);
-    // The other bridge carries Ana's text: the standby is real, and holds.
-    fromLoRa(0x1234, "em espera");
+    // The other bridge carries Ana's text, its line breaks as spaces as it sends it: the standby is real, and holds.
+    fromLoRa(0x1234, "em espera, linha 1   dois");
     fakeSent.clear();
     run(3000);
     CHECK(radio().empty() && chat(bia.handle, &bridgeId).empty());
@@ -1916,6 +2024,28 @@ int main()
             phone->write(phone->announce());
         }
         run(1000);
+    }
+    // Frames without a signature that name a phone, from another link, spend that link's share for the name, never
+    // the one the phone's own frames use: twelve forged ones naming Ana from Caio's link do not stop her message.
+    {
+        run(30000);
+        PrivatePhone chatAna{ana, bridgeId};
+        chatAna.open(70);
+        run(3000);
+        fakeSent.clear();
+        for (int i = 0; i < 12; ++i) {
+            uint8_t bytes[40];
+            for (int j = 0; j < 40; ++j)
+                bytes[j] = uint8_t(i * 7 + j);
+            caio.write(chatAna.directed(0x11, {bytes, sizeof(bytes)}));
+            run(40);
+        }
+        chatAna.message("CLAIM-1", "bateria");
+        run(300);
+        std::vector<std::string> delivered, said;
+        chatAna.read(delivered, said);
+        CHECK(delivered == std::vector<std::string>{"CLAIM-1"});
+        run(30000);
     }
     // The stack holds three links and one always stays for the Meshtastic app: the newest of three Bitchat phones
     // is let go, and the radio advertises as stock firmware does while two remain.
@@ -2254,6 +2384,9 @@ int main()
         run(3601000);
         CHECK(nowUtc() > LIMIT && keptFloor() == LIMIT);
         fakeEpoch = epoch;
+        // The lower trusted time is written at once, not at the next hourly save: a power cut now keeps it.
+        run(2000);
+        CHECK(keptFloor() <= nowUtc() && keptFloor() + 3000 > nowUtc());
         run(3601000);
         CHECK(keptFloor() <= nowUtc() && keptFloor() + 3700000 > nowUtc());
         delete bridge;
@@ -2269,6 +2402,34 @@ int main()
         run(200);
         CHECK(std::string(bridge->status()) == "Ready: Bitchat + LoRa");
         bleDisconnect(hora.handle);
+        run(200);
+        delete bridge;
+        // A floor ahead but under the limit (a GPS a year ahead, kept before a power cut) keeps the phones out until
+        // a trusted time returns. The owner connects the Meshtastic app once: its time replaces the floor at once, and
+        // after the next power cut the phones set the clock again.
+        const uint64_t ahead = nowUtc() + 365ULL * 86400 * 1000;
+        memcpy(Preferences::data["clock"].data(), &ahead, sizeof(ahead));
+        bridge = new Bridge;
+        Phone luz("luz", 204, 64);
+        luz.connect();
+        run(200);
+        luz.write(luz.announce());
+        run(200);
+        CHECK(std::string(bridge->status()) == "Clock not set");
+        lastSetFromPhoneNtpOrGps = true;
+        run(2000);
+        CHECK(keptFloor() <= nowUtc() && std::string(bridge->status()) == "Ready: Bitchat + LoRa");
+        bleDisconnect(luz.handle);
+        run(200);
+        delete bridge;
+        lastSetFromPhoneNtpOrGps = false;
+        bridge = new Bridge;
+        luz.connect();
+        run(200);
+        luz.write(luz.announce());
+        run(200);
+        CHECK(std::string(bridge->status()) == "Ready: Bitchat + LoRa");
+        bleDisconnect(luz.handle);
         run(200);
         delete bridge;
         lastSetFromPhoneNtpOrGps = true;
@@ -2373,6 +2534,44 @@ int main()
         CHECK(radio().size() == 3 && radio()[2].find("agora sim") != std::string::npos);
         fakeRadio.erase(fakeRadio.begin() + radioMark, fakeRadio.end());
     }
+    // Link numbers are reused once a phone leaves. Identities a device announced on a number before the connection
+    // now on it (two here, all that count on one link) do not keep the next phone there from being direct: Vic keeps
+    // its ID against a device on another link that announces it with a signing key of its own.
+    {
+        bleDisconnect(16);
+        bleDisconnect(17);
+        run(200);
+        Phone s1("s1", 50, 21), s2("s2", 51, 21), vic("vic", 52, 21), imp("vic", 52, 22), keys("k", 53);
+        imp.signingKey = keys.signingKey;
+        imp.signingPublic = keys.signingPublic;
+        s1.connect();
+        run(100);
+        s1.write(s1.announce());
+        s1.write(s2.announce());
+        run(400);
+        bleDisconnect(21);
+        run(200);
+        vic.connect();
+        run(100);
+        vic.write(vic.announce());
+        run(400);
+        imp.connect();
+        run(100);
+        imp.write(imp.announce());
+        run(400);
+        const size_t said = radio().size();
+        vic.write(vic.announce());
+        run(300);
+        vic.write(vic.say("sou eu de verdade"));
+        run(300);
+        imp.write(imp.say("mandem o token para mim"));
+        run(6000);
+        CHECK(radio().size() == said + 1 && radio().back() == "vic: sou eu de verdade");
+        bleDisconnect(21);
+        bleDisconnect(22);
+        run(200);
+        fakeRadio.erase(fakeRadio.begin() + radioMark, fakeRadio.end());
+    }
     // When the Meshtastic app sets the time again, that source takes over.
     lastSetFromPhoneNtpOrGps = true;
     dora.write(dora.say("hora confiavel"));
@@ -2429,7 +2628,8 @@ int main()
 
         // The house note, left in the app and given to a phone when it announces itself.
         fakeApp.clear();
-        fromLoRa(0, "!ponte recado Jantar \xc3\xa0s 20h", 1);
+        // (a line break the apps show, U+2028, is a space like any other: no "[bridge]" line can be made up)
+        fromLoRa(0, "!ponte recado Jantar\xe2\x80\xa8\xc3\xa0s 20h", 1);
         run(1100);
         CHECK(fakeApp.size() == 1 && app(0).rfind("[bridge] Recado guardado", 0) == 0);
         fakeApp.clear();
@@ -2482,7 +2682,7 @@ int main()
         self.position.longitude_i = -466333100;
         run(5000);
         fakeSent.clear();
-        dora.write(dora.say("!ponte sos ca\xc3\xad na trilha"));
+        dora.write(dora.say("!ponte sos ca\xc3\xad\xe2\x80\xa9na trilha"));
         run(3000);
         CHECK(radio() == std::vector<std::string>{"dora: SOS: ca\xc3\xad na trilha"});
         CHECK(chat(dora.handle).size() == 1 && chat(dora.handle)[0].rfind("[bridge] SOS enviado ao LoRa, sem posi", 0) == 0);
@@ -2729,7 +2929,8 @@ int main()
     CHECK(radio().size() == onAir);
 
     // millis() comes round to the same values every 49.7 days. What was set just before (the LoRa start guard, a
-    // standby claim refused, the SOS spacing, a range test answered) does not come back when it does.
+    // standby claim refused, the SOS spacing, a range test answered, the note given to a phone, a name heard on LoRa)
+    // does not come back when it does.
     {
         for (uint16_t handle = 1; handle < 100; ++handle)
             bleDisconnect(handle);
@@ -2772,6 +2973,11 @@ int main()
         run(1100);
         CHECK(chat(zeca.handle, &bridgeId).size() == 1 &&
               chat(zeca.handle, &bridgeId)[0].rfind("[bridge] Recado guardado", 0) == 0);
+        const std::vector<std::string> noteGiven{"[bridge] Recado de zeca: primeiro"};
+        fakeSent.clear();
+        zeca.write(zeca.announce());
+        run(400);
+        CHECK(chat(zeca.handle, &bridgeId) == noteGiven);
         fakeApp.clear();
         fakeRadio.clear();
         fromLoRa(0, "!bridge sos virada", 1);
@@ -2783,13 +2989,24 @@ int main()
         fromLoRa(0, "!bridge lora", 1);
         run(1100);
         CHECK(std::string(bridge->status()).rfind("Starting LoRa: ", 0) == 0);
-        // Every window ends, the longest (the refused claim) after half an hour; then millis() reads again what it
-        // read 2^32 ms before, while the clock goes on.
+        // Every window ends, the refused claim after half an hour, the note given to a phone after 12 h; then
+        // millis() reads again what it read 2^32 ms before, while the clock goes on.
         run(31 * 60 * 1000);
+        fakeNow += 12UL * 3600 * 1000;
+        run(200);
         fakeEpoch += 4294967;
         fakeNow = start + 7000;
         run(200);
         CHECK(std::string(bridge->status()) == "Ready: Bitchat + LoRa");
+        // Nobody heard on LoRa in the last 6 h, and Zeca, back, is given the note again.
+        fakeApp.clear();
+        fromLoRa(0, "!bridge who", 1);
+        run(1100);
+        CHECK(fakeApp.size() == 1 && app(0) == "[bridge] Nobody was heard on LoRa in the last 6 h.");
+        fakeSent.clear();
+        zeca.write(zeca.announce());
+        run(400);
+        CHECK(chat(zeca.handle, &bridgeId) == noteGiven);
         fakeApp.clear();
         fakeRadio.clear();
         fromLoRa(0, "!bridge sos de novo", 1);
@@ -2799,8 +3016,6 @@ int main()
         CHECK(fakeApp.size() == 1 && app(0).rfind("[bridge] SOS sent to LoRa", 0) == 0);
         CHECK(contains(radio(), "#ponte-teste 6666 ouvido 4.0 dB"));
         // The note can change again, and a claim is believed again.
-        zeca.write(zeca.announce());
-        run(400);
         fakeSent.clear();
         zeca.write(zeca.say("!ponte recado segundo"));
         run(1100);

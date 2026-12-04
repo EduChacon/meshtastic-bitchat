@@ -71,19 +71,25 @@ anuncia o UUID Meshtastic por cinco minutos. Não presume dois UUIDs de 128 bits
 legado. Serviços simultâneos não comprovam descoberta/operação simultânea dos apps.
 O código separa a desconexão Bitchat da sessão nativa de outro identificador de conexão.
 Sem hora, o anúncio alterna a cada 20 s entre Meshtastic e Bitchat. A hora confiável vem do
-aplicativo Meshtastic, do GPS ou do RTC; na falta dela, vale a dos anúncios Bitchat assinados e
-diretos, nunca anterior à última hora confiável gravada: um voto por conexão Bluetooth (válido por
-5 minutos), e a hora só muda quando mais conexões concordam com outra hora do que com a atual.
+aplicativo Meshtastic, de NTP, do GPS ou do RTC; na falta dela, vale a dos anúncios Bitchat
+assinados e diretos, nunca anterior à última hora confiável gravada: um voto por conexão Bluetooth
+(válido por 5 minutos), e a hora só muda quando mais conexões concordam com outra hora do que com a
+atual.
+Essa marca é gravada com a primeira hora confiável depois de ligar, depois a cada hora, e logo que
+uma hora confiável menor aparece; vai no máximo até dez anos depois da compilação (ver
+[segurança](SECURITY.md) para uma marca adiantada).
 O [padrão de instalação](DEFAULTS.md) habilita BLE/texto dedicado uma vez, preservando
 escolhas posteriores e canais existentes. Não depende de display, mas exige pareamento.
 
 Configuração: a pilha Bluetooth tem três links no ESP32 (o padrão do NimBLE-Arduino) e dois no
 nRF52 (`Bluefruit.begin(2, 0)`); esse limite não foi aumentado. Os telefones Bitchat ficam com todos
-menos um, que fica sempre para o aplicativo Meshtastic: dois no ESP32, um no nRF52. Com esses
-ocupados, o rádio anuncia como o firmware original, para o aplicativo ainda o achar, e um telefone a
+menos um, guardado para o aplicativo Meshtastic: dois no ESP32, um no nRF52. Com esses ocupados, o
+rádio anuncia como o firmware original, para o aplicativo ainda o achar, e um telefone Bitchat a
 mais que conecte mesmo assim é desligado, o mais novo primeiro. O link em que o aplicativo escreve
-(no nRF52, também o que ele lê) e um telefone vinculado ao rádio por pareamento não contam como
-telefone Bitchat. Quantidade utilizável, MTU, justiça e reconexão não foram medidos. Há seis posições de recepção e seis de envio por
+(no nRF52, também o que ele lê) e um telefone vinculado ao rádio por pareamento com PIN não contam
+como telefone Bitchat; um vínculo sem PIN ("Just Works", no nRF52 o nível de segurança 2) conta,
+porque qualquer aparelho perto o faz. O link fica livre só de telefones Bitchat: um aparelho que
+conecta e nunca entra no Bitchat não é contado e ainda pode ocupá-lo. Quantidade utilizável, MTU, justiça e reconexão não foram medidos. Há seis posições de recepção e seis de envio por
 conexão, sobre 16 frames globais alocados sob demanda no tamanho exato, com teto de 16 KiB e
 payload de broadcast compartilhado. Cada ciclo envia até duas notificações por conexão, porque
 o aplicativo descarta um frame cujos pedaços chegam com mais de 250 ms de intervalo.
@@ -131,18 +137,31 @@ Notas da tabela:
 1. Só o anúncio que um telefone manda ele mesmo (TTL 7) pela própria conexão o marca como ligado
    direto ao rádio, e cada conexão Bluetooth tem no máximo duas identidades assim. Sem ninguém em
    silêncio há 5 min, cede a vaga quem não está ligado direto (repassado por telefones ou ouvido
-   pelo LoRa), o ouvido há mais tempo. Um anúncio repassado não muda a conexão de um peer.
+   pelo LoRa), o ouvido há mais tempo. Um anúncio repassado não muda a conexão de um peer. Na
+   conta das duas, só entram as identidades anunciadas desde que a conexão atual abriu: o número
+   de uma conexão volta a ser usado quando o telefone sai, e as identidades de quem o tinha antes
+   não tiram do próximo telefone o lugar de direto.
 2. Cada ID guarda o começo do hash do frame (11 bytes). O prazo é o dobro da janela de frescor
    mais 10 s, para que um frame datado à frente do relógio não volte depois de esquecido. A cópia
    é reconhecida antes da assinatura. Antes de entrar, o frame passa por uma cota por conexão
    Bluetooth (mantida quando o telefone reconecta) e outra por remetente; frames sem assinatura que
-   só dão o ID de um telefone conhecido têm cota própria. Os frames da própria ponte ficam fora do
-   cache, e ela assina o próprio anúncio no máximo uma vez a cada 5 s.
+   só dão o ID de um telefone conhecido têm cota própria, separada por conexão: quem nomeia um
+   telefone por outra conexão não gasta a cota que os frames do próprio telefone usam. Pela mesma
+   razão, o tráfego privado que vai pelo túnel (opção privada de C) usa uma cota da conexão pela qual
+   chega, e não a cota do telefone que ele nomeia, que é a que leva ao LoRa o texto assinado desse
+   telefone. Os frames da
+   própria ponte ficam fora do cache, e ela assina o próprio anúncio no máximo uma vez a cada 5 s.
+   Limite conhecido: duas conexões no máximo da cota enchem o cache em menos de 250 s, e um frame
+   capturado ainda dentro da janela pode voltar (efeitos em [segurança](SECURITY.md)).
 3. O aplicativo comprime o texto de 100 bytes ou mais. A ponte o lê descomprimido, até o que três
    mensagens LoRa levam, antes de tudo o que olha o texto (comandos, prefixos, token, espera,
    exportação e túnel). Texto maior não vai e é contado como perdido. Quebras de linha e outros
    caracteres de controle viram espaços nos dois sentidos, para que ninguém forje outro apelido no
-   LoRa nem uma linha `[bridge]` no Bitchat.
+   LoRa nem uma linha `[bridge]` no Bitchat. Valem também U+0085, U+2028 e U+2029, que os
+   aplicativos mostram como quebra, e a regra vale para tudo o que a ponte monta: texto, apelidos,
+   nomes de nó, o nome de quem posta `[MC nome]`, o recado e o socorro. A espera diante de outra
+   ponte procura no LoRa o começo do texto já com essas quebras como espaços, como a outra ponte o
+   manda.
 
 O orçamento usa a estimativa do RadioInterface para o pacote completo. Controles regionais,
 ocupação e fila stock continuam valendo. Airtime dos intermediários deve ser medido à parte.
@@ -153,7 +172,9 @@ que repita, o roteador mandaria cada texto três vezes (o envio e duas repetiç�
 `NUM_RELIABLE_RETX`), e o orçamento conta um envio só. A mesma regra vale para as mensagens
 diretas da conversa privada; no econômico, nenhuma pede confirmação. Com um vizinho, uma colisão
 ainda pode custar repetições fora do orçamento. Respostas de pagamento passam à frente do texto
-que espera, no máximo duas seguidas. O contador `LoRa out` do visor conta submissões ao Router,
+que espera, no máximo duas seguidas. Toda resposta a um pagamento ouvido no LoRa sai de um
+orçamento só, três seguidas e depois uma por minuto, e a mesma mensagem é respondida uma vez em
+250 s. O contador `LoRa out` do visor conta submissões ao Router,
 não chegada ao destino.
 
 ## Eco, reinício e sobreposição
@@ -193,7 +214,7 @@ limites de repetição; a ponte não inventa ACK de aplicação.
 | A liga dois iPhones             | Codec e caminho compilados                   | Não entregam com ponte ligada, fora do alcance direto, LoRa/internet desligados      |
 | B usa um fork e um stock        | Porta 1 e caminho nativo                     | Texto não aparece em algum sentido nas condições do baseline                         |
 | C passa por intermediário stock | Porta privada normal                         | Funciona direto, mas falha ao inserir stock com a mesma configuração                 |
-| Dois apps coexistem             | Serviços separados; um link fica para o app  | Descoberta, autorização ou desconexão interfere no outro; usar alternância           |
+| Dois apps coexistem             | Serviços separados; um link reservado ao app | Descoberta, autorização ou desconexão interfere no outro; usar alternância           |
 | Retorno automático após energia | Preferências persistidas; hora pelo telefone | Bitchat conecta e a ponte não volta a operar sem o aplicativo Meshtastic             |
 | C permite DMs                   | Bytes Noise podem ser opacos                 | Handshake expira, rota falha ou cliente exige estado ausente; não enfraquecer sessão |
 | Economia poupa bateria          | Intervalos/orçamento menores                 | Energia por mensagem não melhora ou disponibilidade cai abaixo da necessidade        |

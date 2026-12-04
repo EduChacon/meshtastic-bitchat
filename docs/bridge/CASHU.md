@@ -38,8 +38,13 @@ chave dela; a conferida vale mais. As chaves vêm das informações de nó ("Nod
 trocam sozinhos. A conferência prova qual nó respondeu, não que ele seja a ponte certa: confira se
 o nome é o da ponte de quem recebe. Uma recusa (partes que não formam um pagamento válido) só vai
 como mensagem direta, a um nó cuja chave a ponte conhece, e no máximo uma por minuto: qualquer um no
-canal pode mandar partes, e elas não podem gastar o tempo de ar da ponte. As respostas passam à
-frente do texto que espera o LoRa, mas no máximo duas seguidas.
+canal pode mandar partes, e elas não podem gastar o tempo de ar da ponte. Todas as respostas
+(entregue, sem telefones, atrasado, recusa) saem de um orçamento só: três seguidas, depois uma por
+minuto. A mesma mensagem ouvida de novo em 250 s não recebe outra resposta nem gasta esse orçamento.
+Um pagamento que chega tarde demais para os celulares só é anunciado como atrasado quando as duas
+assinaturas de quem paga conferem e o token passa pelas mesmas regras de um pagamento em tempo;
+senão, recebe a recusa. As respostas passam à frente do texto que espera o LoRa, mas no máximo duas
+seguidas.
 
 c) **Pontes MeshCore e Meshtastic não trocam pagamentos entre si**: são redes de rádio
 diferentes. Duas pontes Meshtastic, ou duas MeshCore, sim.

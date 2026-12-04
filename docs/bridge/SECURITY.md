@@ -33,9 +33,32 @@ própria, telemetria externa da ponte ou execução de comandos recebidos por me
 - Sem hora confiável, a hora vem dos telefones Bitchat que se anunciam direto ao rádio, um voto
   por conexão Bluetooth. Quem abrir mais conexões que os telefones presentes ainda pode adiantar
   esse relógio enquanto estiver perto e fazer a ponte recusar as mensagens dos demais. A hora não
-  volta para antes da última hora confiável gravada, e a hora do telefone não é gravada. Essa marca
-  só muda com hora confiável (uma menor a abaixa) e vai no máximo até dez anos depois da
-  compilação, para que um GPS com a data errada não impeça os telefones de acertar a hora depois.
+  volta para antes da última hora confiável gravada, e a hora do telefone não é gravada.
+- Hora confiável, para a ponte, é a que o Meshtastic recebeu do aplicativo conectado ao rádio (a
+  hora ou a posição do celular), de NTP por Wi-Fi ou Ethernet, do GPS, ou a de um relógio RTC lido
+  na partida. A hora que vem de outros nós da malha e a dos telefones Bitchat não contam. A ponte
+  grava a marca com a primeira hora confiável depois de ligar e depois a cada hora; uma hora
+  confiável menor que a marca a substitui logo, sem esperar a próxima gravação. A marca vai no
+  máximo até dez anos depois da compilação.
+- Esse teto não protege de toda data errada. Um GPS adiantado em menos de dez anos vira a marca e,
+  depois de um corte de energia sem fonte confiável, a ponte fica em `Clock not set` e recusa os
+  telefones com a hora certa. Para corrigir, basta conectar o aplicativo Meshtastic uma vez (ele
+  manda a hora) ou ter NTP ou GPS com a hora certa: a ponte passa a usar essa hora e a grava como
+  marca em seguida. Se o próprio GPS estiver errado, é preciso desligá-lo antes, porque o Meshtastic
+  prefere a hora do GPS à do aplicativo.
+- O cache de frames vistos guarda 512 IDs por 250 s e, cheio, cede o mais antigo. Duas conexões no
+  limite da cota delas o enchem em menos de 250 s, e um frame capturado ainda dentro da janela de
+  ±120 s pode então voltar. O efeito: a ponte o repassa de novo pelo Bluetooth (os telefones
+  descartam a cópia que já viram); um comando pode ser respondido outra vez (as respostas têm
+  intervalo: 5 s, o socorro 5 min, o recado 10 min); um anúncio repetido renova a presença do
+  telefone e pode levar o link dele para o de quem repete, até o próximo anúncio do telefone. O
+  diário em NVS continua impedindo segunda exportação ao LoRa, segundo envio pelo túnel e segundo
+  transporte de pagamento. Recusar frames novos com o cache cheio pararia a ponte; por isso esse
+  limite fica.
+- Com `@apelido`, a mensagem direta de um nó favorito vai ao telefone com esse apelido entre os que
+  já se anunciaram no Bluetooth deste rádio, direto ou repassados por outro telefone (não pelo
+  túnel). O apelido não é verificado: qualquer aparelho que se anuncie aqui escolhe o seu, e pode
+  escolher o de outro. Com dois apelidos iguais, nenhum recebe sem o rótulo que traz o fim do ID.
 - **Sem PIN (`No PIN`).** Nesse modo o serviço Meshtastic do rádio não exige criptografia nem
   autenticação: qualquer aparelho ao alcance que conecte pode ler e escrever nele, o que dá
   administração local completa (canais, chaves, ajustes). O firmware original deixa de anunciar
@@ -53,14 +76,14 @@ própria, telemetria externa da ponte ou execução de comandos recebidos por me
 | Frame malformado ou enorme                  | Limites antes de cópia, buffers limitados, validação de comprimentos e UTF-8                                                                                     | ASan/UBSan, mutações estruturadas e entradas aleatórias; callbacks BLE ainda precisam de bancada |
 | Fragmentos consomem toda a RAM              | 3 remontagens BLE e 3 de túnel, teto por frame e prazo não renovável                                                                                             | Ocupar todas, repetir fragmento, aguardar prazo, verificar liberação e heap em rádio             |
 | Spoof ou assinatura maleável                | Ed25519 da biblioteca upstream, S canônico, pontos inválidos/pequena ordem recusados                                                                             | Vetores independentes do cliente; não substitui auditoria criptográfica externa                  |
-| Replay e reordenação                        | Frescor ±120 s, ID SHA-256 canônico sem TTL, cache de 512 IDs por 250 s (mais que o dobro da janela)                                                             | Repetir antes/depois do prazo, voltar relógio e reiniciar                                        |
+| Replay e reordenação                        | Frescor ±120 s, ID SHA-256 canônico sem TTL, cache de 512 IDs por 250 s (mais que o dobro da janela)                                                             | Repetir antes/depois do prazo, voltar relógio e reiniciar; cheio, o cache cede o mais antigo     |
 | Reinício de gateway                         | Diário de 64 IDs/10 min em NVS, gravação antes de exportação                                                                                                     | Corte no ponto de gravação; erro NVS bloqueia; cheio, o ID mais antigo cede lugar                |
 | Eco entre A/B/C                             | IDs canônicos, texto de outra ponte e texto `[MT ` nunca exportados, C não reexporta                                                                             | Duas pontes, redes sobrepostas e B+C; não existe garantia de entrega exatamente uma vez          |
 | Duas pontes B sobrepostas                   | Prova autenticada na presença; a de maior número de nó espera e retoma sozinha                                                                                   | Uma ponte invisível à outra pode escapar e duplicar texto; prova forjável na chave pública       |
 | Inundação e Sybil                           | Cotas por conexão e por remetente antes do cache, que cede o mais antigo; até 2 identidades diretas por conexão, à frente das repassadas; fila LoRa 8; orçamento | Um atacante com muitas conexões ocupa até 2 vagas por conexão; DoS permanece possível            |
-| Partes de pagamento sem valor               | Recusa só direta, a nó de chave conhecida, uma por minuto; no máximo duas respostas à frente do texto                                                            | Partes inválidas contínuas no canal; medir o tempo de ar                                         |
-| Aplicativo Meshtastic sem lugar             | Um link Bluetooth sempre livre para o app (Bitchat: 2 no ESP32, 1 no nRF52); cheio, anúncio original                                                             | Três telefones Bitchat e o app em aparelho                                                       |
-| Mensagem de favorito ao dono lida por outro | Sem `@apelido`, só a resposta (`reply_id`) às duas últimas mensagens do telefone                                                                                 | O nó que escreve `@apelido` de outro telefone escolhe a quem vai                                 |
+| Respostas de pagamento                      | Uma resposta por mensagem em 250 s; todas num orçamento (3 seguidas, depois 1 por minuto); recusa só direta, a nó de chave conhecida; atraso pede token assinado | Partes inválidas ou pagamentos autoassinados contínuos no canal; medir o tempo de ar             |
+| Aplicativo Meshtastic sem lugar             | Um link guardado para o app contra telefones Bitchat (2 no ESP32, 1 no nRF52); só vínculo pareado com PIN conta como do dono; cheio, anúncio original            | Aparelho que conecta e nunca entra no Bitchat ocupa o link; três telefones Bitchat e o app       |
+| Mensagem de favorito ao dono lida por outro | Sem `@apelido`, só a resposta (`reply_id`) às duas últimas mensagens do telefone                                                                                 | Quem escreve `@apelido` escolhe a quem vai; o apelido não é verificado (ver acima)               |
 | Tempo de ar fora do orçamento               | `want_ack` só com vizinho direto que repete, ouvido nas últimas 2 h                                                                                              | Com vizinho, colisões ainda custam repetições não contadas                                       |
 | Um iPhone lento bloqueia outros             | Fila de saída separada por conexão, rodízio e prazo                                                                                                              | Medir justiça com 3 clientes, um sem consumir; timeout descarta conexão para ressincronizar      |
 | Mudança de canal/PSK                        | Vínculo de configuração por digest, validação repetida                                                                                                           | Mudar índice, nome, PSK, MQTT ou papel com filas cheias: deve bloquear                           |

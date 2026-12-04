@@ -44,7 +44,8 @@ static constexpr uint32_t ANNOUNCE_KEEP_MS = 20000;
 // New frames per Bluetooth place: a burst, then one per refill (a phone relaying a crowd stays well below).
 static constexpr uint8_t LINK_BURST = 24;
 static constexpr uint32_t LINK_REFILL_MS = 200;
-// Frames without a signature, per sender they name (Noise handshakes and private messages).
+// Frames without a signature, per sender they name and Bluetooth place they come through (Noise handshakes and
+// private messages): they cannot fill the frame cache under one name, nor use up a link's share.
 static constexpr uint8_t CLAIM_BURST = 10;
 static constexpr uint32_t CLAIM_REFILL_MS = 500;
 
@@ -170,7 +171,7 @@ void BitchatBridgeModule::adoptPeerClock(Bytes frame, const Packet &packet, uint
         chosen = earliest;
     }
     Peer *peer = nullptr;
-    if (runtime->peers->announce(crypto, frame, packet.timestamp, now, peer, source) != Result::Ok)
+    if (runtime->peers->announce(crypto, frame, packet.timestamp, now, peer, source, bleOpenedAt(source)) != Result::Ok)
         return;
     peerClockUtc = chosen;
     peerClockAt = now;
@@ -180,12 +181,15 @@ void BitchatBridgeModule::adoptPeerClock(Bytes frame, const Packet &packet, uint
 void BitchatBridgeModule::keepClock(uint32_t now)
 {
     const uint64_t trusted = trustedUtc();
-    if (trusted ? (clockSaved && Throttle::isWithinTimespanMsAt(clockSavedAt, 3600000, now))
+    // A trusted time behind the floor (a wrong one was kept: a GPS ahead, corrected since) is written at once, so a
+    // power cut cannot bring the wrong floor back. The floor only rises once an hour, so this writes rarely.
+    const bool behind = trusted && trusted < clockFloor;
+    if (trusted ? (clockSaved && !behind && Throttle::isWithinTimespanMsAt(clockSavedAt, 3600000, now))
                 : (!peerClockUtc || Throttle::isWithinTimespanMsAt(peerClockAt, 3600000, now)))
         return;
     if (trusted) {
         // Only a trusted time moves the floor kept across restarts, up to the limit; a phone could otherwise lock the
-        // bridge in the future. A lower trusted time lowers it.
+        // bridge in the future. The first trusted time after a start replaces it, and so does a lower one.
         clockFloor = std::min(trusted, CLOCK_FLOOR_MAX);
         clockSaved = true;
         clockSavedAt = now;
@@ -578,7 +582,8 @@ bool BitchatBridgeModule::textGuard() const
 }
 
 // millis() comes round to the same values every 49.7 days: a window whose time is up is closed for good, so its start
-// does not count again then (LoRa start, a refused standby claim, the SOS and note spacing, a range test answered).
+// does not count again then (LoRa start, a refused standby claim, the SOS and note spacing, a range test answered, the
+// note given to a phone, a name heard on LoRa).
 void BitchatBridgeModule::closeWindows(uint32_t now)
 {
     if (textGuarding && !Throttle::isWithinTimespanMsAt(textGuardAt, GUARD_MS, now))
@@ -591,6 +596,15 @@ void BitchatBridgeModule::closeWindows(uint32_t now)
         noteChanged = false;
     if (rangeTest.answered && !Throttle::isWithinTimespanMsAt(rangeTest.answeredAt, TEST_WAIT_MS, now))
         rangeTest.answered = false;
+    if (!runtime)
+        return;
+    // The phones given the note (again after 12 h) and the names heard on LoRa (listed for 6 h).
+    for (auto &entry : runtime->delivered)
+        if (entry.used && !Throttle::isWithinTimespanMsAt(entry.at, NOTE_EVERY_MS, now))
+            entry = {};
+    for (auto &entry : runtime->heard)
+        if (entry.used && !Throttle::isWithinTimespanMsAt(entry.at, uint32_t(HISTORY_MS), now))
+            entry = {};
 }
 
 void BitchatBridgeModule::openNativeWindow()
@@ -1808,7 +1822,8 @@ bool BitchatBridgeModule::handleFrame(Bytes frame, uint16_t source, bool fromTun
         return false;
     }
     Peer *peer = nullptr;
-    result = runtime->peers->authenticate(crypto, frame, utc(), now, peer, !fromTunnel && packet.ttl == 7 ? source : NO_LINK);
+    const uint16_t directLink = !fromTunnel && packet.ttl == 7 ? source : NO_LINK;
+    result = runtime->peers->authenticate(crypto, frame, utc(), now, peer, directLink, bleOpenedAt(directLink));
     if (result == Result::Ok && !peer)
         result = Result::Unauthenticated;
     if (result != Result::Ok) {
@@ -1817,8 +1832,10 @@ bool BitchatBridgeModule::handleFrame(Bytes frame, uint16_t source, bool fromTun
     }
     // Per sender too, before the cache. A frame without a signature only names its sender, so it draws on a
     // share of its own: frames that claim a phone cannot crowd out what the phone signs, nor the link that relays
-    // them.
-    if (packet.signedPacket() ? !peer->traffic.admit(now, 30) : !peer->claims.admit(now, CLAIM_BURST, CLAIM_REFILL_MS)) {
+    // them. That share is kept per Bluetooth place: anyone may name a phone, and frames that do so through another
+    // link do not use up what the phone sends through its own.
+    auto &claims = peer->claims[std::min<size_t>(fromTunnel ? 0xff : slot, peer->claims.size() - 1)];
+    if (packet.signedPacket() ? !peer->traffic.admit(now, 30) : !claims.admit(now, CLAIM_BURST, CLAIM_REFILL_MS)) {
         reject(Result::Full);
         ++lost;
         return true;
@@ -1912,7 +1929,8 @@ bool BitchatBridgeModule::handleFrame(Bytes frame, uint16_t source, bool fromTun
         const bool opaque = settings.privateTunnel && (packet.type == 0x10 || packet.type == 0x11 || packet.type == 0x25 ||
                                                        packet.type == 0x24 || packet.type == 0x26 || packet.type == 0x27);
         const bool presence = packet.type == 1 && peer->presence.admit(now, 30000);
-        if (presence || ((publicText || opaque) && peer->lora.admit(now, 4, opaque ? 1000 : 10000))) {
+        auto &share = opaque ? runtime->opaqueShares[std::min<size_t>(slot, runtime->opaqueShares.size() - 1)] : peer->lora;
+        if (presence || ((publicText || opaque) && share.admit(now, 4, opaque ? 1000 : 10000))) {
             if (relay(frame, runtime->working) == Result::Ok && (presence || !seen(id)))
                 queueTunnel(runtime->working.bytes(), id, !presence);
         }
@@ -1947,8 +1965,13 @@ void BitchatBridgeModule::exportText(const Packet &packet, Bytes said, Peer &pee
     // should carry it, so its start must show up on LoRa soon (see accept()).
     if (result == Result::Ok && textConflict) {
         if (!standbyCheck && body.size && packet.ttl == 7 && !peer.announcement.gateway) {
-            standbyBodySize = uint8_t(std::min(body.size, standbyBody.size()));
-            std::copy_n(body.data, standbyBodySize, standbyBody.begin());
+            // Kept as the other bridge sends it: cut between characters, line breaks as spaces (makeNativeText).
+            size_t size = std::min(body.size, standbyBody.size());
+            while (size && size < body.size && (body.data[size] & 0xc0) == 0x80)
+                --size;
+            std::copy_n(body.data, size, standbyBody.begin());
+            plainLine(reinterpret_cast<char *>(standbyBody.data()), size);
+            standbyBodySize = uint8_t(size);
             standbyCheck = true;
             standbyCheckAt = millis();
         }

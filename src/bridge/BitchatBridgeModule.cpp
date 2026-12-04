@@ -1782,10 +1782,9 @@ bool BitchatBridgeModule::handleFrame(Bytes frame, uint16_t source, bool fromTun
         return true;
     if (packet.type == 1 && !peer->announcement.gateway) {
         rememberAnnounce(packet, frame);
-        // Here, on this radio's Bluetooth side (tunneled frames returned above).
+        // Here, on this radio's Bluetooth side (tunneled frames returned above). Whether it is directly on a link
+        // of its own, the peer table decided.
         peer->localAt = now ? now : 1;
-        if (packet.ttl == 7 && source != NO_LINK)
-            peer->link = source;
         // A phone with LoRa mail waiting: the bridge opens the private chat to deliver it.
         phoneArrived(packet.sender, now);
     }

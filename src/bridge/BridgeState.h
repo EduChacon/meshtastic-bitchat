@@ -129,8 +129,12 @@ struct Peer {
     Announcement announcement{};
     uint32_t seenAt = 0;
     bool used = false;
-    // When it last announced itself on this radio's Bluetooth side (not through the tunnel); 0 never.
+    // When it last announced itself on this radio's Bluetooth side, relayed by phones or not (not through the
+    // tunnel); 0 never.
     uint32_t localAt = 0;
+    // When it last announced itself directly, on its own Bluetooth link to this radio (TTL 7); 0 never. Only this
+    // keeps its keys and its place: a relayed announce can come from anyone.
+    uint32_t directAt = 0;
     // The Bluetooth link it last announced itself on directly.
     uint16_t link = 0xffff;
     RateGate traffic;
@@ -147,7 +151,10 @@ class PeerTable
     static constexpr uint32_t STALE_MS = 300000;
     // A phone heard directly in this time keeps its keys against an announce that does not come over its link.
     static constexpr uint32_t DIRECT_MS = 180000;
-    // `link`: the Bluetooth link a phone announced itself on directly, else NO_LINK (LoRa, relayed by phones).
+    // Identities that count as direct on one link: its phone, and the next one that takes the link number over.
+    static constexpr size_t LINK_IDENTITIES = 2;
+    // `link`: the Bluetooth link a phone announced itself on directly, else NO_LINK (LoRa, relayed by phones). At
+    // most LINK_IDENTITIES count as direct on one link; the others are kept as if relayed.
     Result announce(Crypto &crypto, Bytes frame, uint64_t nowUtc, uint32_t now, Peer *&peer, uint16_t link = 0xffff);
     Result authenticate(Crypto &crypto, Bytes frame, uint64_t nowUtc, uint32_t now, Peer *&peer, uint16_t link = 0xffff);
     Peer *find(const PeerId &id);

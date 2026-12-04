@@ -59,10 +59,10 @@ Result PeerTable::announce(Crypto &crypto, Bytes frame, uint64_t nowUtc, uint32_
     // is here. Once that phone has been silent for those minutes, the place goes to the latest valid announce, so
     // a device that took an ID first does not lock the real phone out for longer than it stays. (Private chats
     // stay safe either way: they prove the noise key itself.)
-    (void)link;
+    const auto direct = [now](const Peer &entry) { return entry.directAt && now - entry.directAt < DIRECT_MS; };
     if (existing && (existing->announcement.signingKey != announcement.signingKey ||
                      existing->announcement.noiseKey != announcement.noiseKey)) {
-        if (existing->localAt && now - existing->localAt < DIRECT_MS)
+        if (direct(*existing))
             return Result::Unauthenticated;
         *existing = {};
     }
@@ -81,12 +81,11 @@ Result PeerTable::announce(Crypto &crypto, Bytes frame, uint64_t nowUtc, uint32_
                 oldest = now - entry.seenAt;
                 existing = &entry;
             }
-        // Else the place of a phone known only from LoRa (never heard here lately), the one heard longest ago: a
-        // phone here comes first.
+        // Else the place of a phone not connected here (relayed by phones, or from LoRa), the one heard longest
+        // ago: a phone on its own link comes first, and a link holds only a few of those.
         if (!existing)
             for (auto &entry : entries)
-                if (entry.used && !(entry.localAt && now - entry.localAt < DIRECT_MS) &&
-                    (!existing || int32_t(entry.seenAt - existing->seenAt) < 0))
+                if (entry.used && !direct(entry) && (!existing || int32_t(entry.seenAt - existing->seenAt) < 0))
                     existing = &entry;
         if (existing)
             *existing = {};
@@ -97,6 +96,17 @@ Result PeerTable::announce(Crypto &crypto, Bytes frame, uint64_t nowUtc, uint32_
     existing->id = p.sender;
     existing->announcement = announcement;
     existing->seenAt = now;
+    // Direct only for a phone on its own link, and only a few per link: one device announcing many identities
+    // over its link gets no more protected places than a phone.
+    if (link != 0xffff && !announcement.gateway) {
+        size_t others = 0;
+        for (const auto &entry : entries)
+            others += &entry != existing && entry.used && entry.link == link && direct(entry);
+        if (others < LINK_IDENTITIES) {
+            existing->directAt = now ? now : 1;
+            existing->link = link;
+        }
+    }
     peer = existing;
     return Result::Ok;
 }

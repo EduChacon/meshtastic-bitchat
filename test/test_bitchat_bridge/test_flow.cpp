@@ -1495,20 +1495,27 @@ int main()
     CHECK(std::string(bridge->status()) == "Ready: Bitchat + LoRa");
     fakeRadio.clear();
 
-    // A crowded place: the table is full of people who left minutes ago; newcomers still get in.
+    // A crowded place: the table is full of people heard through phones. A newcomer takes the place of the one
+    // heard longest ago; the phones on their own links keep theirs.
     std::vector<Phone> crowd;
     for (uint8_t i = 0; i < 30; ++i)
         crowd.emplace_back(("p" + std::to_string(i)).c_str(), uint8_t(40 + i));
+    for (const auto *phone : {&ana, &bia, &caio})
+        phone->write(phone->announce());
     for (size_t i = 0; i < 24; ++i) {
         bia.write(crowd[i].announce({}, 6), bia.handle);
-        run(100);
+        run(250);
     }
     fakeRadio.clear();
     bia.write(crowd[25].announce({}, 6), bia.handle);
-    run(100);
+    run(250);
     bia.write(crowd[25].say("lotado"), bia.handle);
-    run(3000);
-    CHECK(radio().empty());
+    ana.write(ana.say("ainda conectada"));
+    run(6000);
+    talk = radio();
+    CHECK(talk.size() == 2 && std::count(talk.begin(), talk.end(), "p25: lotado") == 1 &&
+          std::count(talk.begin(), talk.end(), "ana: ainda conectada") == 1);
+    fakeRadio.clear();
     run(PeerTable::STALE_MS);
     for (const auto *phone : {&ana, &bia, &caio})
         phone->write(phone->announce());
@@ -1519,6 +1526,57 @@ int main()
     run(5000);
     talk = radio();
     CHECK(talk.size() == 2 && std::count(talk.begin(), talk.end(), "p26: cheguei depois") == 1);
+
+    // Many identities announced again and again through one link hold no place against a newcomer heard
+    // through another phone. Only a phone on its own link keeps its keys, and a link counts for two at most: the
+    // phone and one more (the next phone to get that link number).
+    {
+        std::vector<Phone> sybils;
+        for (uint8_t i = 0; i < 26; ++i)
+            sybils.emplace_back(("s" + std::to_string(i)).c_str(), uint8_t(100 + i));
+        for (int round = 0; round < 3; ++round) {
+            for (const auto *phone : {&ana, &bia, &caio})
+                phone->write(phone->announce());
+            for (const auto &sybil : sybils) {
+                caio.write(sybil.announce(), caio.handle);
+                run(250);
+            }
+            run(150000 - 26 * 250);
+        }
+        for (const auto *phone : {&ana, &bia, &caio})
+            phone->write(phone->announce());
+        run(300);
+        fakeRadio.clear();
+        Phone dani("dani", 99);
+        bia.write(dani.announce({}, 6), bia.handle);
+        run(300);
+        bia.write(dani.say("cheguei agora"), bia.handle);
+        run(3000);
+        CHECK(radio() == std::vector<std::string>{"dani: cheguei agora"});
+        // Someone else with the ID of a phone: refused while that phone is on its own link (caio's link counted
+        // caio and s0 as direct), taken otherwise, as for a phone heard only through others.
+        const auto impostor = [](const Phone &of) {
+            Phone fake(of.nickname.c_str(), 98);
+            fake.noiseKey = of.noiseKey;
+            fake.noisePublic = of.noisePublic;
+            fake.id = of.id;
+            return fake;
+        };
+        for (const auto *target : {&sybils[0], &sybils[5], &dani, &ana}) {
+            const Phone fake = impostor(*target);
+            fakeRadio.clear();
+            bia.write(fake.announce({}, 6), bia.handle);
+            run(300);
+            bia.write(fake.say("sou eu mesmo " + target->nickname), bia.handle);
+            run(3000);
+            const bool taken = !radio().empty();
+            CHECK(taken == (target == &sybils[5] || target == &dani));
+        }
+        for (const auto *phone : {&ana, &bia, &caio})
+            phone->write(phone->announce());
+        run(PeerTable::STALE_MS);
+        fakeRadio.clear();
+    }
 
     // Airtime is bounded: a flood from one phone is cut by its own allowance, not by silencing the others.
     fakeRadio.clear();

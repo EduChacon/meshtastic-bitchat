@@ -1756,8 +1756,8 @@ static void privateChat(const Phone &ana, const Phone &bia, const Phone &caio, c
         // The limit of this check: the TTL is not signed. A device connected here that announced a phone's ID first,
         // with a key and name of its own, and then passes on that phone's packets with TTL 7, gets the phone's message
         // sent under its own name (it does not read it: the chat is the phone's). The answer tells the phone which
-        // name went out. An answer to the name the hint gave reaches the phone; one to the phone's own name goes to
-        // whoever announces that name here, the device included.
+        // name went out. An answer to the name in the label, or a Reply, reaches the phone (through the device); one to
+        // the phone's own name goes to whoever announces that name here, the device included.
         {
             Phone eva("Eva", 86), evaThroughIt("Eva", 86, caio.handle), squatter("Mallory", 87, caio.handle);
             squatter.noiseKey = eva.noiseKey;
@@ -1776,7 +1776,7 @@ static void privateChat(const Phone &ana, const Phone &bia, const Phone &caio, c
             chatEva.read(delivered, said);
             CHECK(said == std::vector<std::string>{"Enviado a Casa Norte pelo LoRa como [Bitchat Mallory]."} && lastDirect() &&
                   sentText(lastDirect()).rfind("[Bitchat Mallory] oi, aqui e a Eva", 0) == 0);
-            Phone evaName("Eva", 88, bia.handle);
+            Phone evaName("Eva", 88, caio.handle);
             evaName.write(evaName.announce());
             run(300);
             PrivatePhone chatEvaName{evaName, bridgeId};

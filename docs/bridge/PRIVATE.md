@@ -76,7 +76,9 @@ b) **Recusas,** sem nada no ar, em português e em inglês:
      também recebe esse aviso logo depois de reconectar, até o anúncio seguinte (o Bitchat anuncia a
      cada 15 a 40 s); quando uma cópia repassada de uma mensagem dele chega antes da original (só essa
      mensagem é recusada); quando outro aparelho conectado entrega antes uma cópia de um anúncio dele
-     com TTL 7, até o anúncio seguinte do telefone; e enquanto outro aparelho ocupa o ID dele;
+     com TTL 7, até o anúncio seguinte do telefone; e enquanto outro aparelho ocupa o ID dele, até 3
+     minutos depois do último anúncio direto desse aparelho ou, no limite conhecido, até 30 minutos
+     depois da última mensagem, ainda que o aparelho já tenha saído;
    - LoRa ocupado ou sem folga de tempo de ar;
    - limite: duas mensagens de cada telefone e depois uma a cada 20 s; para todos os telefones juntos,
      cinco e depois uma a cada 3 minutos;

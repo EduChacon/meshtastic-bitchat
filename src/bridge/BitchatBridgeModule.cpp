@@ -662,6 +662,8 @@ void BitchatBridgeModule::closeWindows(uint32_t now)
                     peer->directAt = 0;
                 if (peer->heldAt && !Throttle::isWithinTimespanMsAt(peer->heldAt, PeerTable::DIRECT_MS, now))
                     peer->heldAt = 0;
+                if (peer->linkAt && !Throttle::isWithinTimespanMsAt(peer->linkAt, 86400000UL, now))
+                    peer->linkAt = 0;
             }
     keepWriters(now);
 }

@@ -533,6 +533,9 @@ static void cashuTunnel(const Phone &ana, const Phone &bia, const PeerId &bridge
               readPayAnswer({parts[0].decoded.payload.bytes, parts[0].decoded.payload.size}, told) && told.id == 0x3201 &&
               told.outcome == PayOutcome::Invalid);
         fakeRadio.clear();
+        sendPayment(0x4444, 0x3201, broken, ruiPaidThird);
+        CHECK(payPackets().empty());
+        fakeRadio.clear();
         sendPayment(0x4444, 0x3201, ruiThird, ruiPaidThird);
         parts = payPackets();
         CHECK(!parts.empty() && readPayAnswer({parts[0].decoded.payload.bytes, parts[0].decoded.payload.size}, told) &&
@@ -605,20 +608,22 @@ struct PrivatePhone {
     NoiseHandshake handshake;
     NoiseSender send;
     NoiseReceiver receive;
+    // 6 for a phone further along the Bitchat mesh, whose packets another phone passes on.
+    uint8_t ttl = 7;
     Frame directed(uint8_t type, Bytes payload, bool signedFrame = false) const
     {
         Frame unsignedFrame, canonical, frame;
         stamp = std::max(stamp + 1, nowUtc());
-        CHECK(encode(type, phone.id, &bridge, stamp, 7, payload, {}, unsignedFrame, true) == Result::Ok);
+        CHECK(encode(type, phone.id, &bridge, stamp, ttl, payload, {}, unsignedFrame, true) == Result::Ok);
         if (!signedFrame)
             return unsignedFrame;
         // As Android sends them: signed.
-        CHECK(encode(type, phone.id, &bridge, stamp, 7, payload, {}, unsignedFrame) == Result::Ok);
+        CHECK(encode(type, phone.id, &bridge, stamp, ttl, payload, {}, unsignedFrame) == Result::Ok);
         CHECK(signingBytes(unsignedFrame.bytes(), canonical) == Result::Ok);
         std::array<uint8_t, 64> signature;
         Ed25519::sign(signature.data(), phone.signingKey.data(), phone.signingPublic.data(), canonical.data.data(),
                       canonical.size);
-        CHECK(encode(type, phone.id, &bridge, stamp, 7, payload, {signature.data(), signature.size()}, frame, true) ==
+        CHECK(encode(type, phone.id, &bridge, stamp, ttl, payload, {signature.data(), signature.size()}, frame, true) ==
               Result::Ok);
         return frame;
     }
@@ -1331,12 +1336,12 @@ static void privateChat(const Phone &ana, const Phone &bia, const Phone &caio, c
     CHECK(said == std::vector<std::string>{"[MT Casa Norte] oi bia"});
     mailBia.delivered(mailBia.ids.back());
     run(200);
-    // A phone named to catch answers ("bia oi", heard through Caio's link) gets none meant for Bia, who wrote to Casa
-    // Norte: the longer name does not win when a phone with a shorter one wrote to that node, even once it wrote too.
-    // A reply to a phone's own message still reaches it when its name fits.
+    // A phone named to catch answers ("bia oi", a second identity on Caio's link) gets none meant for Bia, who wrote to
+    // Casa Norte: the longer name does not win when a phone with a shorter one wrote to that node, even once it wrote
+    // too. A reply to a phone's own message still reaches it when its name fits.
     {
         Phone bait("bia oi", 206, caio.handle);
-        bait.write(bait.announce({}, 6));
+        bait.write(bait.announce());
         run(300);
         PrivatePhone chatBait{bait, bridgeId};
         chatBait.open(171);
@@ -1378,7 +1383,7 @@ static void privateChat(const Phone &ana, const Phone &bia, const Phone &caio, c
         Phone longer("teo oi", 252, caio.handle), shorter("teo", 253, caio.handle);
         longer.write(longer.announce({}, 6));
         run(300);
-        shorter.write(shorter.announce({}, 6));
+        shorter.write(shorter.announce());
         run(300);
         PrivatePhone chatLonger{longer, bridgeId}, chatShorter{shorter, bridgeId};
         chatLonger.open(172);
@@ -1402,7 +1407,7 @@ static void privateChat(const Phone &ana, const Phone &bia, const Phone &caio, c
     // announces cannot push it out to leave another phone with its name the only one that fits.
     {
         Phone teca("teca", 72, caio.handle), tecaToo("teca", 73, caio.handle);
-        teca.write(teca.announce({}, 6));
+        teca.write(teca.announce());
         run(300);
         PrivatePhone chatTeca{teca, bridgeId};
         chatTeca.open(174);
@@ -1432,9 +1437,10 @@ static void privateChat(const Phone &ana, const Phone &bia, const Phone &caio, c
             phone->write(phone->announce());
         run(300);
     }
-    // Nor do messages others send to other nodes push out a phone's conversation, and with it the keys it holds: with
-    // all eight held, a ninth waits. (When the oldest gave way, Rui's ID was anyone's to take under another name, and
-    // the answers meant for Rui went to the phone left alone with that name.)
+    // Nor do messages others send to other nodes push out a phone's conversation, and with it the keys it holds: none
+    // under way gives way, a phone holds at most four, and with all eight held a ninth waits. (When a conversation gave
+    // way early, Rui's ID was anyone's to take under another name, and the answers meant for Rui went to the phone left
+    // alone with that name.)
     {
         for (int k = 0; k < 6; ++k) {
             run(301000);
@@ -1448,8 +1454,10 @@ static void privateChat(const Phone &ana, const Phone &bia, const Phone &caio, c
             node.user.public_key.size = 32;
             node.is_favorite = true;
         }
+        const std::string wait =
+            "Aguarde: conversas pelo LoRa demais em aberto. / Please wait: too many LoRa conversations open.";
         Phone rui("rui", 76, caio.handle);
-        rui.write(rui.announce({}, 6));
+        rui.write(rui.announce());
         run(300);
         {
             PrivatePhone chatRui{rui, bridgeId};
@@ -1460,34 +1468,36 @@ static void privateChat(const Phone &ana, const Phone &bia, const Phone &caio, c
             run(200);
             CHECK(lastDirect() && sentText(lastDirect()).rfind("[Bitchat rui", 0) == 0);
         }
-        // One phone holds half of them, the others one each.
-        Phone many("muitos", 75, caio.handle);
-        many.write(many.announce({}, 6));
+        // One phone holds half of them, the others one each; a fifth node waits for that phone, with some still free.
+        Phone many("muitos", 75, bia.handle);
+        many.write(many.announce());
         run(300);
         uint32_t firstToFav = 0;
         {
             PrivatePhone chatMany{many, bridgeId};
             chatMany.open(175);
             run(300);
-            for (unsigned k = 0; k < 4; ++k) {
+            for (unsigned k = 0; k < 5; ++k) {
                 if (k >= 2)
                     run(20000);
                 clear();
+                const size_t sent = fakeRadio.size();
                 chatMany.message("M-" + std::to_string(k), "@Fav " + std::to_string(k) + " oi");
                 run(200);
                 chatMany.read(delivered, said);
-                CHECK(said == std::vector<std::string>{"Enviado a Fav " + std::to_string(k) + " pelo LoRa."});
+                if (k < 4)
+                    CHECK(said == std::vector<std::string>{"Enviado a Fav " + std::to_string(k) + " pelo LoRa."});
+                else
+                    CHECK(fakeRadio.size() == sent && said == std::vector<std::string>{wait});
                 if (!k && lastDirect())
                     firstToFav = lastDirect()->id;
             }
         }
-        const std::string wait =
-            "Aguarde: conversas pelo LoRa demais em aberto. / Please wait: too many LoRa conversations open.";
         for (unsigned k = 4; k < 8; ++k) {
             run(181000);
             const std::string nick = "o" + std::to_string(k);
             Phone other(nick.c_str(), uint8_t(140 + k), caio.handle);
-            other.write(other.announce({}, 6));
+            other.write(other.announce());
             run(300);
             PrivatePhone chatOther{other, bridgeId};
             chatOther.open(uint8_t(200 + k));
@@ -1503,22 +1513,24 @@ static void privateChat(const Phone &ana, const Phone &bia, const Phone &caio, c
             else
                 CHECK(fakeRadio.size() == sent && said == std::vector<std::string>{wait});
         }
-        // The phone that holds half writes to another node: its own oldest conversation gives way, no one else's.
+        // The phone that holds half waits too, and keeps its oldest conversation: the late answer to its first message
+        // still reaches it.
         run(181000);
         {
             PrivatePhone chatMany{many, bridgeId};
             chatMany.open(177);
             run(300);
             clear();
+            const size_t sent = fakeRadio.size();
             chatMany.message("M-7", "@Fav 7 oi");
             run(200);
             chatMany.read(delivered, said);
-            CHECK(said == std::vector<std::string>{"Enviado a Fav 7 pelo LoRa."});
+            CHECK(fakeRadio.size() == sent && said == std::vector<std::string>{wait});
             clear();
             directFromLoRa(0x7790, "resposta tardia", true, 0, firstToFav);
             run(200);
             chatMany.read(delivered, said);
-            CHECK(said.empty());
+            CHECK(said == std::vector<std::string>{"[MT Fav 0] resposta tardia"});
         }
         // Rui's ID under another's key and name is refused; with two phones named "rui", neither gets the answer.
         Phone renamed("zed", 77, caio.handle);
@@ -1544,6 +1556,115 @@ static void privateChat(const Phone &ana, const Phone &bia, const Phone &caio, c
         for (const auto *phone : {&ana, &bia, &caio})
             phone->write(phone->announce());
         run(300);
+    }
+    // A chat proves the ID, not the announce: a device that announced Vic's ID first, with a key and name of its own,
+    // does not get Vic's message sent under that name (and its keys then held by Vic's conversation): neither from the
+    // link number it left to Vic, nor from another link. Vic writes once the ID is announced from his own connection;
+    // a phone heard only through another does not write over LoRa.
+    {
+        run(31 * 60 * 1000);
+        bleDisconnect(caio.handle);
+        run(1000);
+        Phone vic("vic", 79, caio.handle), mallory("Mallory", 80, caio.handle), malloryAgain("Mallory", 80, bia.handle);
+        for (auto *copy : {&mallory, &malloryAgain}) {
+            copy->noiseKey = vic.noiseKey;
+            copy->noisePublic = vic.noisePublic;
+            copy->id = vic.id;
+        }
+        const std::string connectFirst = "Conecte o Bitchat direto a esta ponte e tente de novo em instantes. / "
+                                         "Connect directly to this bridge and try again shortly.";
+        mallory.connect();
+        run(100);
+        mallory.write(mallory.announce());
+        run(300);
+        bleDisconnect(caio.handle);
+        run(1000);
+        vic.connect();
+        run(100);
+        vic.write(vic.announce());
+        run(300);
+        PrivatePhone chatVic{vic, bridgeId};
+        chatVic.open(179);
+        run(300);
+        const size_t sent = fakeRadio.size();
+        clear();
+        chatVic.message("V-1", "@Casa Norte oi, sou o vic");
+        run(200);
+        chatVic.read(delivered, said);
+        CHECK(fakeRadio.size() == sent && said == std::vector<std::string>{connectFirst});
+        malloryAgain.write(malloryAgain.announce());
+        run(300);
+        clear();
+        chatVic.message("V-2", "@Casa Norte oi, sou o vic");
+        run(200);
+        chatVic.read(delivered, said);
+        CHECK(fakeRadio.size() == sent && said == std::vector<std::string>{connectFirst});
+        run(181000);
+        vic.write(vic.announce());
+        run(300);
+        clear();
+        chatVic.message("V-3", "@Casa Norte oi, sou o vic");
+        run(200);
+        chatVic.read(delivered, said);
+        CHECK(said == std::vector<std::string>{"Enviado a Casa Norte pelo LoRa."} && lastDirect() &&
+              sentText(lastDirect()).rfind("[Bitchat vic] oi, sou o vic", 0) == 0);
+        {
+            Phone far("longe", 81, caio.handle);
+            vic.write(far.announce({}, 6));
+            run(300);
+            PrivatePhone chatFar{far, bridgeId};
+            chatFar.ttl = 6;
+            chatFar.open(180);
+            run(300);
+            clear();
+            const size_t before = fakeRadio.size();
+            chatFar.message("L-1", "@Casa Norte oi");
+            run(200);
+            chatFar.read(delivered, said);
+            CHECK(fakeRadio.size() == before && said == std::vector<std::string>{connectFirst});
+        }
+        bleDisconnect(caio.handle);
+        run(1000);
+        caio.connect();
+        run(1000);
+        for (const auto *phone : {&ana, &bia, &caio})
+            phone->write(phone->announce());
+        run(300);
+    }
+    // A nickname that only looks longer once cleaned ("lu oi]" shown as "lu oi") is not a name with the start of an ID:
+    // the node's "@lu oi ..." meant for Lu, who wrote, reaches neither that phone nor Lu.
+    {
+        run(31 * 60 * 1000);
+        for (const auto *phone : {&ana, &bia, &caio})
+            phone->write(phone->announce());
+        run(300);
+        Phone lu("lu", 92, caio.handle);
+        lu.write(lu.announce());
+        run(300);
+        PrivatePhone chatLu{lu, bridgeId};
+        chatLu.open(192);
+        run(300);
+        clear();
+        chatLu.message("L-1", "@Casa Norte oi, sou o lu");
+        run(200);
+        chatLu.read(delivered, said);
+        CHECK(said == std::vector<std::string>{"Enviado a Casa Norte pelo LoRa."});
+        const char *baits[] = {"lu oi]", "lu oi:", "lu oi ", "lu oi\xe2\x80\xa8"};
+        for (uint8_t k = 0; k < 4; ++k) {
+            Phone thief(baits[k], uint8_t(93 + k), caio.handle);
+            thief.write(thief.announce({}, 6));
+            run(300);
+            PrivatePhone chatThief{thief, bridgeId};
+            chatThief.open(uint8_t(193 + k));
+            run(300);
+            clear();
+            directFromLoRa(0x7777, "@lu oi segredo");
+            run(200);
+            chatThief.read(delivered, said);
+            chatLu.read(delivered, said);
+            CHECK(said.empty());
+            run(121000);
+        }
     }
     // Nothing of stage 2 reached the public chat.
     for (const auto &line : chat(ana.handle, &bridgeId))

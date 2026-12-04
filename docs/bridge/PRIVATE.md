@@ -65,10 +65,16 @@ b) **Recusas,** sem nada no ar, em português e em inglês:
    - favorito ainda sem chave pública (o firmware não manda mensagem direta sem ela);
    - texto vazio ou longo demais;
    - rádio em modo radioamador (nada vai cifrado nesse modo);
+   - telefone que não está conectado direto à ponte, ou cujo último anúncio não chegou pela mesma
+     conexão da conversa privada, depois de ela abrir (`Conecte o Bitchat direto a esta ponte e tente de
+     novo em instantes.`): a conversa privada prova o ID do telefone, mas não a chave de assinatura nem o
+     apelido anunciados com ele, que qualquer aparelho anuncia, e a mensagem sai com esse apelido. Um
+     telefone que a ponte só ouve por meio de outro não manda mensagem ao LoRa;
    - LoRa ocupado ou sem folga de tempo de ar;
    - limite: duas mensagens de cada telefone e depois uma a cada 20 s; para todos os telefones juntos,
      cinco e depois uma a cada 3 minutos;
-   - oito conversas em curso (ver abaixo) e o telefone com menos de quatro delas
+   - mensagem a um nó com que o telefone ainda não tem conversa em curso, quando as oito conversas
+     estão em curso ou quando o telefone já tem quatro (ver abaixo)
      (`Aguarde: conversas pelo LoRa demais em aberto.`).
 
 c) **A resposta volta ao telefone** só quando vem de um favorito, cifrada para este rádio (PKI), e não é
@@ -83,11 +89,11 @@ o mesmo nome) em dois casos:
      nenhum pelo apelido, para que um telefone chamado `bia oi` não leia a resposta feita para `bia`
      (valem a forma com o começo do ID e a resposta do caso abaixo, a uma mensagem de um telefone cujo
      apelido cabe no texto). A ponte compara só os telefones da tabela dela: quem escreveu a um nó guarda,
-     enquanto durar essa conversa (30 minutos), o lugar na tabela, mesmo calado, e o próprio ID, que
-     nenhum aparelho anuncia com outra chave nesse tempo. A ponte guarda até oito conversas, e uma em
-     curso não cede o lugar à de outro telefone: com as oito em curso, a nova espera, salvo quando o
-     próprio telefone já tem quatro, e aí cede a mais antiga dele. Depois dos 30 minutos, outro
-     telefone com o mesmo apelido pode tomar o lugar;
+     enquanto durar essa conversa (30 minutos), o lugar na tabela, mesmo calado, e o próprio ID (com a
+     chave e o apelido que ele mesmo anunciou pela conexão dele), que nenhum aparelho anuncia com outra
+     chave nesse tempo. A ponte guarda até oito conversas, no máximo quatro de cada telefone, e nenhuma
+     em curso cede o lugar: com as oito em curso, ou com quatro do próprio telefone, a mensagem a um nó
+     novo espera. Depois dos 30 minutos, outro telefone com o mesmo apelido pode tomar o lugar;
    - sem `@`, responde (`Responder` no aplicativo Meshtastic, que leva o número da mensagem
      respondida) a uma das duas últimas mensagens que o telefone mandou àquele nó, nos últimos 30
      minutos. Cada telefone tem a sua conversa com o nó: a resposta a uma mensagem de quem escreveu

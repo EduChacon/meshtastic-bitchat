@@ -140,6 +140,9 @@ struct Peer {
     uint32_t heldAt = 0;
     // The Bluetooth link it last announced itself on directly.
     uint16_t link = 0xffff;
+    // When it last announced itself directly on that link (not cleared after minutes, as a phone connected all
+    // along keeps it; only after a day, so the time cannot come round again).
+    uint32_t linkAt = 0;
     // It wrote to a LoRa node through this bridge lately (a conversation holds it): its place is not given to
     // another, so that a name meant for it is still told from the names that look like it.
     bool wrote = false;

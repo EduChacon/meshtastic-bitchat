@@ -60,6 +60,7 @@ Result PeerTable::announce(Crypto &crypto, Bytes frame, uint64_t nowUtc, uint32_
     // is here. Once that phone has been silent for those minutes, the place goes to the latest valid announce, so
     // a device that took an ID first does not lock the real phone out for longer than it stays. A phone that wrote
     // to a LoRa node lately (Peer::wrote) keeps its keys too: its name is what tells the answers meant for it.
+    // (They are its own: only a phone whose latest announce came on its private chat's own connection writes.)
     // (Private chats stay safe either way: they prove the noise key itself.)
     const auto direct = [now](const Peer &entry) { return entry.directAt && now - entry.directAt < DIRECT_MS; };
     if (existing && (existing->announcement.signingKey != announcement.signingKey ||
@@ -106,8 +107,8 @@ Result PeerTable::announce(Crypto &crypto, Bytes frame, uint64_t nowUtc, uint32_
     // again and again, with new identities each time and its old ones (an old one counts as a new one on the new
     // connection): a link number holds at most LINK_RECENT within DIRECT_MS. When it holds them all, the newest
     // from a connection before this one gives way: a phone that comes is never kept out. The one that gives way
-    // keeps its keys for the rest of those minutes (heldAt), and only loses its place before relayed ones: a device
-    // that comes back again and again cannot strip a phone that just left of its ID.
+    // keeps its keys for the rest of those minutes (heldAt) while it keeps its place; no longer direct, it may lose
+    // that place when the table is full, as relayed ones do.
     if (link != 0xffff && !announcement.gateway) {
         size_t current = 0, recent = 0;
         Peer *before = nullptr;
@@ -125,7 +126,7 @@ Result PeerTable::announce(Crypto &crypto, Bytes frame, uint64_t nowUtc, uint32_
             --recent;
         }
         if (current < LINK_IDENTITIES && recent < LINK_RECENT) {
-            existing->directAt = existing->heldAt = now ? now : 1;
+            existing->directAt = existing->heldAt = existing->linkAt = now ? now : 1;
             existing->link = link;
         }
     }

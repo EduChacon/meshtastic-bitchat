@@ -49,7 +49,7 @@ texto público do `#mesh` ao alcance da ponte é publicado nesse canal LoRa.**
 
 B não traduz DMs entre telefones, grupos privados, posição, telemetria, arquivos, voz nem
 comandos administrativos. A partir da `1.0.0-beta.17` (experimental), a ponte tem a sua própria
-conversa privada no Bitchat e, por ela, `@nome texto` vai como mensagem direta cifrada a um nó
+conversa privada no Bitchat e, por ela, `@nome texto`, de um telefone conectado direto à ponte, vai como mensagem direta cifrada a um nó
 Meshtastic **que o dono marcou como favorito**; a resposta desse nó volta à conversa quando começa com
 `@apelido` do telefone ou responde (`Responder` no aplicativo) a uma das duas últimas mensagens dele,
 nos 30 minutos seguintes. A ponte lê esse texto (não é ponta a ponta),

@@ -564,6 +564,16 @@ void BitchatBridgeModule::directToLoRa(PrivateSession &session, const Peer &peer
         say("Rádio em modo radioamador: sem mensagens privadas pelo LoRa. / Ham mode: no direct messages over LoRa.");
         return;
     }
+    // Only a phone connected here directly, whose latest announce came on this chat's own connection after it
+    // opened: the chat proves the ID, not the announce, and the table may hold another device's keys and name for
+    // that ID (one that announced it first, or over another link). The message goes out under that name, and the
+    // phone's conversation holds those keys against every other announce.
+    const uint32_t opened = session.link == NO_LINK ? 0 : bleOpenedAt(session.link);
+    if (!opened || peer.link != session.link || !peer.linkAt || uint32_t(now - peer.linkAt) > uint32_t(now - opened)) {
+        say("Conecte o Bitchat direto a esta ponte e tente de novo em instantes. / Connect directly to this bridge and "
+            "try again shortly.");
+        return;
+    }
     const Bytes rest{text.data + 1, text.size - 1};
     const meshtastic_NodeInfoLite *best = nullptr;
     size_t bestSize = 0;
@@ -630,30 +640,30 @@ void BitchatBridgeModule::directToLoRa(PrivateSession &session, const Peer &peer
         return;
     }
     // The node's replies to this message go back to this phone for half an hour. Each phone's conversation with a
-    // node is kept on its own: another phone writing to the same node does not erase it, nor do messages others send
-    // to other nodes. With all of them held, the phone's own oldest gives way once it holds half of them; otherwise
-    // it waits, as a conversation that went before another's would leave a phone with its name the only writer.
+    // node is kept for that time, and none under way gives way to another: not to another phone writing to the same
+    // node, nor to messages others send to other nodes, nor to the phone's own to a new node (a conversation gone
+    // early would leave a phone with its name the only one that wrote, and the writer's ID free to take). A phone
+    // holds at most half of them: with all of them held, or half by the phone, one with a new node waits.
     auto &conversations = runtime->privates->conversations;
-    Conversation *slot = nullptr, *ownOldest = nullptr;
+    const auto live = [now](const Conversation &entry) {
+        return entry.used && Throttle::isWithinTimespanMsAt(entry.at, CONVERSATION_MS, now);
+    };
+    Conversation *slot = nullptr;
     size_t own = 0;
     for (auto &entry : conversations)
-        if (entry.used && entry.peer == session.peer && Throttle::isWithinTimespanMsAt(entry.at, CONVERSATION_MS, now)) {
+        if (live(entry) && entry.peer == session.peer) {
             if (entry.node == best->num)
                 slot = &entry;
-            if (!ownOldest || int32_t(entry.at - ownOldest->at) < 0)
-                ownOldest = &entry;
             ++own;
         }
     // The phone's message before this one to the same node may still get its reply.
     const uint32_t earlier = slot ? slot->sent[0] : 0;
-    if (!slot)
+    if (!slot && own < CONVERSATIONS / 2)
         for (auto &entry : conversations)
-            if (!entry.used || !Throttle::isWithinTimespanMsAt(entry.at, CONVERSATION_MS, now)) {
+            if (!live(entry)) {
                 slot = &entry;
                 break;
             }
-    if (!slot && own >= CONVERSATIONS / 2)
-        slot = ownOldest;
     if (!slot) {
         say("Aguarde: conversas pelo LoRa demais em aberto. / Please wait: too many LoRa conversations open.");
         return;

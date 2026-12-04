@@ -27,28 +27,44 @@ própria, telemetria externa da ponte ou execução de comandos recebidos por me
 - Na chave pública automática, qualquer pessoa pode produzir provas de conflito e pôr uma
   ponte em espera enquanto as repetir. As provas coordenam pontes cooperativas; não autenticam
   participantes como confiáveis. DoS ou supressão por participante malicioso permanecem possíveis.
-- Sem hora confiável, a hora vem de um telefone Bitchat. Quem estiver ao alcance do Bluetooth
-  pode adiantar esse relógio e fazer a ponte recusar as mensagens dos demais até a hora
-  confiável voltar. O relógio não retrocede, e a hora do telefone não é gravada.
+- Qualquer peer pode se declarar ponte no próprio anúncio (TLV `0x7f`). Com `!bridge link on` (o
+  padrão), o texto `[MC nome] …` dele sai no LoRa como `MC nome (apelido): …`: o nome entre colchetes
+  não é verificado, mas o apelido de quem o postou vai junto.
+- Sem hora confiável, a hora vem dos telefones Bitchat que se anunciam direto ao rádio, um voto
+  por conexão Bluetooth. Quem abrir mais conexões que os telefones presentes ainda pode adiantar
+  esse relógio enquanto estiver perto e fazer a ponte recusar as mensagens dos demais. A hora não
+  volta para antes da última hora confiável gravada, e a hora do telefone não é gravada. Essa marca
+  só muda com hora confiável (uma menor a abaixa) e vai no máximo até dez anos depois da
+  compilação, para que um GPS com a data errada não impeça os telefones de acertar a hora depois.
+- **Sem PIN (`No PIN`).** Nesse modo o serviço Meshtastic do rádio não exige criptografia nem
+  autenticação: qualquer aparelho ao alcance que conecte pode ler e escrever nele, o que dá
+  administração local completa (canais, chaves, ajustes). O firmware original deixa de anunciar
+  quando o aplicativo conecta; a ponte continua anunciando para os telefones Bitchat, então outro
+  aparelho pode fazer isso ao mesmo tempo que o dono. Com a ponte, manter um PIN (`Random PIN` ou
+  `Fixed PIN`).
 - Com `LoRa: all messages`, o texto público de qualquer pessoa no `#mesh` ao alcance da ponte
   é publicado no canal LoRa, mesmo sem ela saber da ponte. A assinatura
   Bitchat ainda é verificada; apelidos e texto de entrada nunca executam administração.
 
 ## Ameaças, defesa e como refutar
 
-| Ameaça                              | Defesa implementada                                                                  | Teste que pode refutar / lacuna                                                                       |
-| ----------------------------------- | ------------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------- |
-| Frame malformado ou enorme          | Limites antes de cópia, buffers limitados, validação de comprimentos e UTF-8         | ASan/UBSan, mutações estruturadas e entradas aleatórias; callbacks BLE ainda precisam de bancada      |
-| Fragmentos consomem toda a RAM      | 3 remontagens BLE e 3 de túnel, teto por frame e prazo não renovável                 | Ocupar todas, repetir fragmento, aguardar prazo, verificar liberação e heap em rádio                  |
-| Spoof ou assinatura maleável        | Ed25519 da biblioteca upstream, S canônico, pontos inválidos/pequena ordem recusados | Vetores independentes do cliente; não substitui auditoria criptográfica externa                       |
-| Replay e reordenação                | Frescor ±120 s, ID SHA-256 canônico sem TTL, cache 256/125 s                         | Repetir antes/depois do prazo, voltar relógio e reiniciar                                             |
-| Reinício de gateway                 | Diário de 64 IDs/10 min em NVS, gravação antes de exportação                         | Corte no ponto de gravação; erro NVS bloqueia; cheio, o ID mais antigo cede lugar                     |
-| Eco entre A/B/C                     | IDs canônicos, texto de outra ponte e texto `[MT ` nunca exportados, C não reexporta | Duas pontes, redes sobrepostas e B+C; não existe garantia de entrega exatamente uma vez               |
-| Duas pontes B sobrepostas           | Prova autenticada na presença; a de maior número de nó espera e retoma sozinha       | Uma ponte invisível à outra pode escapar e duplicar texto; prova forjável na chave pública            |
-| Inundação e Sybil                   | Fila LoRa 8, por conexão BLE 6, rajada por peer, orçamento global                    | 24 identidades ativas ocupam a tabela; só quem silencia por 5 min cede a vaga; DoS permanece possível |
-| Um iPhone lento bloqueia outros     | Fila de saída separada por conexão, rodízio e prazo                                  | Medir justiça com 3 clientes, um sem consumir; timeout descarta conexão para ressincronizar           |
-| Mudança de canal/PSK                | Vínculo de configuração por digest, validação repetida                               | Mudar índice, nome, PSK, MQTT ou papel com filas cheias: deve bloquear                                |
-| Queda de tensão, firmware incorreto | Sem erase/bootloader/partições no pacote, preflight e confirmação física             | Nenhuma gravação é livre de risco; recuperação e preservação ainda não testadas                       |
+| Ameaça                                      | Defesa implementada                                                                                                                                              | Teste que pode refutar / lacuna                                                                  |
+| ------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------ |
+| Frame malformado ou enorme                  | Limites antes de cópia, buffers limitados, validação de comprimentos e UTF-8                                                                                     | ASan/UBSan, mutações estruturadas e entradas aleatórias; callbacks BLE ainda precisam de bancada |
+| Fragmentos consomem toda a RAM              | 3 remontagens BLE e 3 de túnel, teto por frame e prazo não renovável                                                                                             | Ocupar todas, repetir fragmento, aguardar prazo, verificar liberação e heap em rádio             |
+| Spoof ou assinatura maleável                | Ed25519 da biblioteca upstream, S canônico, pontos inválidos/pequena ordem recusados                                                                             | Vetores independentes do cliente; não substitui auditoria criptográfica externa                  |
+| Replay e reordenação                        | Frescor ±120 s, ID SHA-256 canônico sem TTL, cache de 512 IDs por 250 s (mais que o dobro da janela)                                                             | Repetir antes/depois do prazo, voltar relógio e reiniciar                                        |
+| Reinício de gateway                         | Diário de 64 IDs/10 min em NVS, gravação antes de exportação                                                                                                     | Corte no ponto de gravação; erro NVS bloqueia; cheio, o ID mais antigo cede lugar                |
+| Eco entre A/B/C                             | IDs canônicos, texto de outra ponte e texto `[MT ` nunca exportados, C não reexporta                                                                             | Duas pontes, redes sobrepostas e B+C; não existe garantia de entrega exatamente uma vez          |
+| Duas pontes B sobrepostas                   | Prova autenticada na presença; a de maior número de nó espera e retoma sozinha                                                                                   | Uma ponte invisível à outra pode escapar e duplicar texto; prova forjável na chave pública       |
+| Inundação e Sybil                           | Cotas por conexão e por remetente antes do cache, que cede o mais antigo; até 2 identidades diretas por conexão, à frente das repassadas; fila LoRa 8; orçamento | Um atacante com muitas conexões ocupa até 2 vagas por conexão; DoS permanece possível            |
+| Partes de pagamento sem valor               | Recusa só direta, a nó de chave conhecida, uma por minuto; no máximo duas respostas à frente do texto                                                            | Partes inválidas contínuas no canal; medir o tempo de ar                                         |
+| Aplicativo Meshtastic sem lugar             | Um link Bluetooth sempre livre para o app (Bitchat: 2 no ESP32, 1 no nRF52); cheio, anúncio original                                                             | Três telefones Bitchat e o app em aparelho                                                       |
+| Mensagem de favorito ao dono lida por outro | Sem `@apelido`, só a resposta (`reply_id`) às duas últimas mensagens do telefone                                                                                 | O nó que escreve `@apelido` de outro telefone escolhe a quem vai                                 |
+| Tempo de ar fora do orçamento               | `want_ack` só com vizinho direto que repete, ouvido nas últimas 2 h                                                                                              | Com vizinho, colisões ainda custam repetições não contadas                                       |
+| Um iPhone lento bloqueia outros             | Fila de saída separada por conexão, rodízio e prazo                                                                                                              | Medir justiça com 3 clientes, um sem consumir; timeout descarta conexão para ressincronizar      |
+| Mudança de canal/PSK                        | Vínculo de configuração por digest, validação repetida                                                                                                           | Mudar índice, nome, PSK, MQTT ou papel com filas cheias: deve bloquear                           |
+| Queda de tensão, firmware incorreto         | Sem erase/bootloader/partições no pacote, preflight e confirmação física                                                                                         | Nenhuma gravação é livre de risco; recuperação e preservação ainda não testadas                  |
 
 O diário guarda IDs e horários, sem corpo de mensagem. Cada atualização grava somente um
 registro de 24 bytes em uma chave NVS própria, não toda a tabela; o desgaste real depende

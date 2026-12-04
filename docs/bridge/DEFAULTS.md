@@ -54,8 +54,10 @@ automaticamente: corrigir essas opções pelo aplicativo Meshtastic.
    - texto no canal `Bitchat` do Meshtastic aparece no `#mesh` como `[MT nome do nó] texto`;
    - texto no `#mesh` aparece no canal como `apelido: texto`.
 
-No sentido do LoRa, texto com mais de 200 bytes é dividido em até três partes; no sentido do
-Bitchat, texto com 100 bytes ou mais chega em até cinco partes curtas. Mensagens privadas entre
+No sentido do LoRa, texto com mais de 200 bytes é dividido em até três partes, também quando o
+aplicativo o comprime (ele comprime o texto de 100 bytes ou mais); texto maior que isso não vai e é
+contado como perdido. No sentido do Bitchat, texto com 100 bytes ou mais chega em até cinco partes
+curtas. Mensagens privadas entre
 telefones, grupos privados, posição, credenciais, telemetria, arquivos e voz não são traduzidos. A
 partir da `1.0.0-beta.17`, a conversa privada com a própria ponte e o `@nome texto` dentro dela levam
 mensagens diretas aos nós Meshtastic que o dono marcou como favoritos e trazem as respostas
@@ -66,8 +68,9 @@ exige ativação separada e não é necessário para a conversa entre Bitchat e 
 
 Ligadas por padrão, mas só alcançam os nós que o dono marcou como favoritos no aplicativo Meshtastic
 do rádio da ponte: sem favoritos, nenhuma mensagem sai nem volta por esse caminho. Uma resposta só vai
-ao telefone quando começa com `@apelido` dele ou chega nos 30 minutos seguintes à última mensagem que
-ele mandou àquele nó; as demais mensagens diretas ficam só com o dono. A ponte lê o texto nos dois
+ao telefone quando começa com `@apelido` dele ou, nos 30 minutos seguintes, responde (`Responder` no
+aplicativo Meshtastic) a uma das duas últimas mensagens que ele mandou àquele nó; as demais mensagens
+diretas ficam só com o dono, inclusive as que o nó escreve sem responder. A ponte lê o texto nos dois
 sentidos, e o dono continua vendo todas as mensagens diretas do rádio no aplicativo Meshtastic. Em modo
 radioamador, nada vai.
 
@@ -124,7 +127,7 @@ O comando é uma mensagem de texto comum; maiúsculas e minúsculas não importa
 | Aplicativo Meshtastic conectado ao rádio da ponte | `!bridge on`                    | Liga a ponte de novo, no modo que estava salvo                                                                                                          |
 | Aplicativo Meshtastic conectado ao rádio da ponte | `!bridge local`                 | `Bitchat only`: só o relé por Bluetooth, nada vai ao LoRa                                                                                               |
 | Aplicativo Meshtastic conectado ao rádio da ponte | `!bridge lora`                  | `Bitchat + LoRa` no canal em que o comando foi enviado; o canal precisa ser secundário, com nome e chave                                                |
-| Aplicativo Meshtastic conectado ao rádio da ponte | `!bridge help`                  | Lista os comandos                                                                                                                                       |
+| Aplicativo Meshtastic conectado ao rádio da ponte | `!bridge help`, `!ponte ajuda`  | Lista os comandos                                                                                                                                       |
 | Aplicativo Meshtastic conectado ao rádio da ponte | `!bridge link off`              | Deixa de levar ao LoRa o texto que pontes MeshCore trazem ao Bitchat                                                                                    |
 | Aplicativo Meshtastic conectado ao rádio da ponte | `!bridge link on`               | Volta a levar esse texto (é o padrão)                                                                                                                   |
 | Aplicativo Meshtastic conectado ao rádio da ponte | `!bridge economy on`            | Liga o `Battery saver` (anúncio Bluetooth lento e menos mensagens no LoRa)                                                                              |
@@ -144,7 +147,8 @@ O comando é uma mensagem de texto comum; maiúsculas e minúsculas não importa
 Os comandos que mudam o estado (`on`, `off`, `local`, `lora`, `link`, `economy`, `prefix`, `reset`) só valem quando digitados
 no aplicativo Meshtastic conectado ao próprio rádio. Vindos de outro rádio ou do Bitchat, não
 mudam nada. `!ponte` aceita as mesmas palavras, e a resposta sai em português quando se usa
-`!ponte` ou a palavra em português. **Todo comando digitado no aplicativo Meshtastic vai também ao
+`!ponte` ou a palavra em português, inclusive a de `on`, `off`, `local`, `lora`, `reset` e a do
+estado. **Todo comando digitado no aplicativo Meshtastic vai também ao
 canal, como texto comum**, porque o firmware transmite o que o aplicativo envia; as outras pontes
 o ignoram.
 
@@ -220,7 +224,9 @@ A partir da `1.0.0-beta.6`. Quando esta ponte e uma ponte
 mesmos telefones Bitchat, as duas redes LoRa passam a conversar pelo Bitchat, sem ajuste algum:
 
 a) o que a ponte MeshCore traz ao Bitchat, `[MC nome] texto`, sai no canal do Meshtastic como
-`MC nome: texto`;
+`MC nome (apelido): texto`, com o apelido no Bitchat de quem o postou, sem o `LoRa bridge ` do
+início (para a ponte MeshCore `LoRa bridge 2`, `MC Maria (2): oi`): qualquer telefone pode se
+declarar ponte no anúncio, e o apelido mostra quem foi;
 
 b) no sentido contrário, a ponte MeshCore leva `[MT nome] texto` à rede dela como
 `MT nome: texto`.
@@ -242,7 +248,14 @@ ligação **não foi ensaiada em aparelho**, só em simulação.
 Os padrões automáticos não dependem de tela. O pareamento do aplicativo Meshtastic continua
 exigindo o PIN ou um vínculo existente; esta versão não remove autenticação nem troca o PIN.
 A [documentação oficial de Bluetooth](https://meshtastic.org/docs/configuration/radio/bluetooth/)
-explica os modos de PIN. Em ESP32, Wi-Fi habilitado impede o Bluetooth nesta base.
+explica os modos de PIN. Em ESP32, Wi-Fi habilitado impede o Bluetooth nesta base. Sem PIN
+(`No PIN`), qualquer aparelho ao alcance pode usar o rádio como o aplicativo dele, inclusive para
+mudar ajustes, e com a ponte isso vale também enquanto o aplicativo do dono está conectado (ver
+[SECURITY.md](SECURITY.md)).
+
+Um link Bluetooth fica sempre livre para o aplicativo Meshtastic: os telefones Bitchat ocupam no
+máximo dois no ESP32 e um no nRF52. Com esses ocupados, o rádio anuncia como o firmware original, e
+um telefone Bitchat a mais que conecte mesmo assim é desligado.
 
 A partir da `1.0.0-beta.5`:
 
@@ -348,7 +361,8 @@ Open Bitchat near the radio. A radio without a clock takes the time from the fir
 phone that connects; the Meshtastic app, GPS and RTC also supply it and take precedence. Add
 only the same named channel and key to the remote stock radio, wait for the initial 30 seconds
 and chat: channel text appears in `#mesh` as `[MT node name] text`, `#mesh` text appears on
-the channel as `nick: text`. Text above 200 bytes is split in up to three parts. Under
+the channel as `nick: text`. Text above 200 bytes is split in up to three parts, including text the
+app compresses (100 bytes or more); longer text does not go and is counted as lost. Under
 `System → Bitchat bridge → Settings`, `LoRa: only !lora` restricts export to text typed with
 that prefix. DMs, private groups, location and media are not translated. Host-tested and
 compiled only; see [CHANGES.md](CHANGES.md#english) for what changed and the accepted costs.

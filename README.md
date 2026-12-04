@@ -51,7 +51,8 @@ B não traduz DMs entre telefones, grupos privados, posição, telemetria, arqui
 comandos administrativos. A partir da `1.0.0-beta.17` (experimental), a ponte tem a sua própria
 conversa privada no Bitchat e, por ela, `@nome texto` vai como mensagem direta cifrada a um nó
 Meshtastic **que o dono marcou como favorito**; a resposta desse nó volta à conversa quando começa com
-`@apelido` do telefone ou chega nos 30 minutos seguintes. A ponte lê esse texto (não é ponta a ponta),
+`@apelido` do telefone ou responde (`Responder` no aplicativo) a uma das duas últimas mensagens dele,
+nos 30 minutos seguintes. A ponte lê esse texto (não é ponta a ponta),
 e o aplicativo Meshtastic do dono continua vendo todas as mensagens diretas do rádio. O dono desliga
 com `!bridge dm off`. [Guia](docs/bridge/PRIVATE.md).
 
@@ -105,8 +106,8 @@ Depois de gravar, a ponte já está ligada, com o canal público `Bitchat` criad
    [este link](https://meshtastic.org/e/?add=true#CisSIMXrNZ7S8cg9qWpGbzZahdf-jswEx8THkKp3ToygVmRbGgdCaXRjaGF0) no telefone com o aplicativo Meshtastic e confirmar a **adição** do
    canal, ou digitar nome e chave do [guia](docs/bridge/DEFAULTS.md). É o único passo fora
    da ponte, porque esse rádio não tem o firmware da ponte.
-3. O texto do `#mesh` chega ao canal como `apelido: texto`; o texto do canal chega ao `#mesh`
-   como `[MT nome do nó] texto`.
+3. O texto do `#mesh` chega ao canal como `apelido: texto`, em até três partes quando é longo; o
+   texto do canal chega ao `#mesh` como `[MT nome do nó] texto`.
 
 **O canal padrão é comum a todas as pontes.** A chave é pública: toda ponte ao alcance do LoRa
 compartilha a mesma sala. Para um grupo fechado, criar um canal secundário com chave própria
@@ -128,12 +129,15 @@ Ajustes opcionais, no rádio com tela: `Bitchat only`, `Bitchat + LoRa`, `Turn b
 **Rádio sem tela.** Os mesmos modos, por texto, no aplicativo Meshtastic conectado ao rádio:
 `!bridge off`, `!bridge on`, `!bridge local` (só Bluetooth) e `!bridge lora` (Bitchat + LoRa no
 canal em que o comando é enviado). `!bridge economy on` e `!bridge economy off` ligam e desligam
-o `Battery saver`. `!bridge help` lista os comandos. `!ponte guia` (ou `!bridge guide`, em inglês)
+o `Battery saver`. `!bridge help` (ou `!ponte ajuda`) lista os comandos; com `!ponte`, as respostas
+saem em português. `!ponte guia` (ou `!bridge guide`, em inglês)
 explica a ponte em quatro mensagens curtas e vale também no `#mesh` do Bitchat. `!ponte quem`
 (ou `!bridge who`) lista os nomes ouvidos no LoRa nas últimas seis horas, também nos dois lugares. Vindos de outro rádio ou
 do Bitchat, esses comandos não mudam nada. O uso diário não exige o aplicativo Meshtastic; a
 exceção é a região do LoRa, que um rádio nunca configurado precisa receber uma vez, pelo
-aplicativo ou por um [pacote do país](docs/bridge/DEFAULTS.md#pacotes-por-país).
+aplicativo ou por um [pacote do país](docs/bridge/DEFAULTS.md#pacotes-por-país). Um link
+Bluetooth fica sempre livre para o aplicativo Meshtastic: os telefones Bitchat ocupam no máximo dois
+no ESP32 e um no nRF52.
 
 ## Construção e documentação
 

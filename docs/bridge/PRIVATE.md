@@ -13,7 +13,9 @@ no chat público.
 
 a) **Basta a palavra:** `bateria`, `quem`, `guia`, `teste`, `recado <texto>`, `sos <texto>`, ou `ponte`
 para o estado (em inglês, `battery`, `who`, `guide`, `test`, `note`, `sos`, `bridge`). Os comandos
-completos (`!ponte bateria`) também valem. Qualquer outra coisa recebe a lista de palavras.
+completos (`!ponte bateria`) também valem. `ajuda` (ou `help`) e qualquer outra coisa recebem a lista
+de palavras. A resposta sai na língua da palavra; as palavras iguais nas duas línguas (`sos`, `radios`,
+`status`) seguem a língua usada antes na conversa.
 
 b) **As regras são as do chat público:** a lista de rádios continua só no aplicativo do próprio rádio,
 o recado só muda por quem está ligado diretamente ao rádio, e os ajustes continuam só pelo aplicativo
@@ -49,7 +51,9 @@ a) **Só aos favoritos do rádio.** `@nome texto` (ou `@nome: texto`) manda `tex
 ao nó Meshtastic com esse nome, desde que o dono o tenha marcado como favorito no aplicativo Meshtastic
 do rádio da ponte: o nome longo ou o curto, sem diferença entre maiúsculas e minúsculas, o mais longo que
 coincidir. No LoRa a mensagem sai como `[Bitchat apelido] texto`, com até 200 bytes no total, sempre
-cifrada com as chaves dos dois rádios (PKI) e com pedido de confirmação (no modo econômico, sem ele).
+cifrada com as chaves dos dois rádios (PKI). Pede confirmação, e o rádio a repete até ouvi-la, só
+quando um vizinho direto que repete foi ouvido nas últimas 2 horas; sozinho, o rádio a mandaria três
+vezes, fora da conta de tempo de ar da ponte. No modo econômico, nunca pede.
 Quebras de linha e caracteres de controle viram espaços. A ponte responde `Enviado a <nome> pelo LoRa.`
 quando entrega a mensagem ao firmware para envio; isso não confirma a chegada ao nó.
 
@@ -72,8 +76,11 @@ o mesmo nome) em dois casos:
      conhecido pelo túnel nem outra ponte); se dois telefones usam o mesmo apelido, só vale a forma com o
      fim do ID, `@apelido#xxxx`, como aparece no chat; com dois iguais e sem ela, a mensagem não vai a
      nenhum;
-   - sem `@`, vem de um favorito a quem um telefone escreveu pela ponte nos últimos 30 minutos (vai ao
-     último que escreveu).
+   - sem `@`, responde (`Responder` no aplicativo Meshtastic, que leva o número da mensagem
+     respondida) a uma das duas últimas mensagens que o telefone mandou àquele nó, nos últimos 30
+     minutos. A conversa com um nó fica com o último telefone que lhe escreveu: as respostas às
+     mensagens de quem escreveu antes ficam com o dono. O que o nó escreve sem responder, mesmo logo
+     depois, também é do dono, para que quem escreve a um favorito não leia o que ele manda ao dono.
 
    A mesma mensagem repetida pelo nó em até 2 minutos passa uma vez só. Todas as outras mensagens diretas
    são do dono do rádio e só aparecem no aplicativo Meshtastic, como sempre.
@@ -86,7 +93,9 @@ e) **Telefone longe:** a mensagem fica guardada até o telefone confirmar que a 
 horas: três por telefone, três de cada nó, oito ao todo; a mais antiga dá lugar à nova. Ela só é enviada
 a um telefone presente (conversa com sinal de vida nos últimos 30 s, ou apresentação ao rádio nos últimos
 30 s); sem a confirmação, vai de novo, com o mesmo identificador, depois de 30 s, e o aplicativo não a
-mostra duas vezes. Quando o telefone se apresenta perto da ponte, ela abre a conversa privada e entrega.
+mostra duas vezes. Quando o telefone se apresenta perto da ponte, mesmo de volta por outra ligação
+Bluetooth, ela abre a conversa privada e entrega; um anúncio dele repassado por outro aparelho não
+desvia a entrega.
 
 f) **A ponte lê o texto:** ela abre a mensagem do Bitchat e a cifra de novo para o LoRa, e o contrário.
 Não é cifragem de ponta a ponta entre o telefone e o nó. O nó vê que a mensagem veio do rádio da ponte.

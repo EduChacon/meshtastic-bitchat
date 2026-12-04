@@ -77,8 +77,13 @@ diretos, nunca anterior à última hora confiável gravada: um voto por conexão
 O [padrão de instalação](DEFAULTS.md) habilita BLE/texto dedicado uma vez, preservando
 escolhas posteriores e canais existentes. Não depende de display, mas exige pareamento.
 
-Configuração: até três links, incluindo a eventual conexão nativa. Quantidade utilizável,
-MTU, justiça e reconexão não foram medidos. Há seis posições de recepção e seis de envio por
+Configuração: a pilha Bluetooth tem três links no ESP32 (o padrão do NimBLE-Arduino) e dois no
+nRF52 (`Bluefruit.begin(2, 0)`); esse limite não foi aumentado. Os telefones Bitchat ficam com todos
+menos um, que fica sempre para o aplicativo Meshtastic: dois no ESP32, um no nRF52. Com esses
+ocupados, o rádio anuncia como o firmware original, para o aplicativo ainda o achar, e um telefone a
+mais que conecte mesmo assim é desligado, o mais novo primeiro. O link em que o aplicativo escreve
+(no nRF52, também o que ele lê) e um telefone vinculado ao rádio por pareamento não contam como
+telefone Bitchat. Quantidade utilizável, MTU, justiça e reconexão não foram medidos. Há seis posições de recepção e seis de envio por
 conexão, sobre 16 frames globais alocados sob demanda no tamanho exato, com teto de 16 KiB e
 payload de broadcast compartilhado. Cada ciclo envia até duas notificações por conexão, porque
 o aplicativo descarta um frame cujos pedaços chegam com mais de 250 ms de intervalo.
@@ -109,10 +114,10 @@ caixa de entrada DM: enviar DM **à identidade da ponte** não é suportado.
 | Recurso                    | Limite inicial                                                              |
 | -------------------------- | --------------------------------------------------------------------------- |
 | Frame BLE remontado        | 2048 bytes; payload e tamanho expandido declarado até 1792                  |
-| Identidades em RAM         | 24; cheia, cede a vaga de quem está em silêncio há 5 min                    |
+| Identidades em RAM         | 24; cheia, cede a vaga de quem está em silêncio há 5 min (nota 1)           |
 | Remontagem BLE             | 3 mensagens, até 32 fragmentos, 30 s sem renovação                          |
-| Dedup volátil              | 256 hashes SHA-256, 125 s; cópia é reconhecida antes da assinatura          |
-| Texto para o LoRa          | 200 bytes por pacote com `apelido: `; até três partes; nunca truncado       |
+| Dedup volátil              | 512 IDs curtos, 250 s; cheio, o mais antigo cede lugar (nota 2)             |
+| Texto para o LoRa          | 200 bytes por pacote com `apelido: `; até três partes (nota 3)              |
 | Texto Meshtastic importado | Até 233 bytes, precedido de `[MT nome do nó] `                              |
 | Journal persistente        | 64 IDs de 128 bits e timestamps, 10 min; cheio, substitui o mais antigo     |
 | Fila LoRa                  | 8 pacotes, prazo de 120 s; descarte contado                                 |
@@ -121,11 +126,35 @@ caixa de entrada DM: enviar DM **à identidade da ponte** não é suportado.
 | Orçamento adicional        | Reposição de 10% do tempo no fixo ou 1% no econômico, rajada máxima de 12 s |
 | Ritmo por pessoa           | Rajada de seis textos; depois um a cada 6 s (30 s no econômico)             |
 
+Notas da tabela:
+
+1. Só o anúncio que um telefone manda ele mesmo (TTL 7) pela própria conexão o marca como ligado
+   direto ao rádio, e cada conexão Bluetooth tem no máximo duas identidades assim. Sem ninguém em
+   silêncio há 5 min, cede a vaga quem não está ligado direto (repassado por telefones ou ouvido
+   pelo LoRa), o ouvido há mais tempo. Um anúncio repassado não muda a conexão de um peer.
+2. Cada ID guarda o começo do hash do frame (11 bytes). O prazo é o dobro da janela de frescor
+   mais 10 s, para que um frame datado à frente do relógio não volte depois de esquecido. A cópia
+   é reconhecida antes da assinatura. Antes de entrar, o frame passa por uma cota por conexão
+   Bluetooth (mantida quando o telefone reconecta) e outra por remetente; frames sem assinatura que
+   só dão o ID de um telefone conhecido têm cota própria. Os frames da própria ponte ficam fora do
+   cache, e ela assina o próprio anúncio no máximo uma vez a cada 5 s.
+3. O aplicativo comprime o texto de 100 bytes ou mais. A ponte o lê descomprimido, até o que três
+   mensagens LoRa levam, antes de tudo o que olha o texto (comandos, prefixos, token, espera,
+   exportação e túnel). Texto maior não vai e é contado como perdido. Quebras de linha e outros
+   caracteres de controle viram espaços nos dois sentidos, para que ninguém forje outro apelido no
+   LoRa nem uma linha `[bridge]` no Bitchat.
+
 O orçamento usa a estimativa do RadioInterface para o pacote completo. Controles regionais,
 ocupação e fila stock continuam valendo. Airtime dos intermediários deve ser medido à parte.
-Há limite adicional por origem. O texto sai com prioridade padrão e `want_ack`, como o texto
-digitado no aplicativo; no econômico, em transmissão única. O contador `LoRa out` do visor
-conta submissões ao Router, não chegada ao destino.
+Há limite adicional por origem. O texto sai com prioridade padrão e, como o texto digitado no
+aplicativo, com `want_ack`, mas só quando um vizinho direto que repete (nem `CLIENT_MUTE` nem
+ouvido pelo MQTT) foi ouvido nas últimas 2 horas e o limite de saltos é maior que 0: sem ninguém
+que repita, o roteador mandaria cada texto três vezes (o envio e duas repetições,
+`NUM_RELIABLE_RETX`), e o orçamento conta um envio só. A mesma regra vale para as mensagens
+diretas da conversa privada; no econômico, nenhuma pede confirmação. Com um vizinho, uma colisão
+ainda pode custar repetições fora do orçamento. Respostas de pagamento passam à frente do texto
+que espera, no máximo duas seguidas. O contador `LoRa out` do visor conta submissões ao Router,
+não chegada ao destino.
 
 ## Eco, reinício e sobreposição
 
@@ -136,7 +165,10 @@ leva `[MT nome do nó]`, sob a identidade da ponte. Nome e apelido não autentic
 atribuição entre redes, não verificação Noise/PKI do remetente.
 
 Duas regras impedem laço, independentemente do prefixo: texto de um peer cujo anúncio traz o
-TLV de ponte (`0x7f`) nunca é exportado, e texto iniciado por `[MT ` também não. O journal é
+TLV de ponte (`0x7f`) nunca é exportado, e texto iniciado por `[MT ` também não. A exceção é a
+[ligação com o MeshCore](DEFAULTS.md#ligação-com-o-meshcore): `[MC nome] texto` de um peer com o TLV
+sai como `MC nome (apelido): texto`, com o apelido de quem o postou no Bitchat (sem o
+`LoRa bridge ` do início), porque qualquer peer pode pôr o TLV no próprio anúncio. O journal é
 gravado antes da exportação; falha de gravação bloqueia a ponte. Evitar repetição pode perder
 uma entrega se a energia cair entre journal e transmissão. Não há fila persistida de payload.
 
@@ -161,7 +193,7 @@ limites de repetição; a ponte não inventa ACK de aplicação.
 | A liga dois iPhones             | Codec e caminho compilados                   | Não entregam com ponte ligada, fora do alcance direto, LoRa/internet desligados      |
 | B usa um fork e um stock        | Porta 1 e caminho nativo                     | Texto não aparece em algum sentido nas condições do baseline                         |
 | C passa por intermediário stock | Porta privada normal                         | Funciona direto, mas falha ao inserir stock com a mesma configuração                 |
-| Dois apps coexistem             | Serviços e conexões separados                | Descoberta, autorização ou desconexão interfere no outro; usar alternância           |
+| Dois apps coexistem             | Serviços separados; um link fica para o app  | Descoberta, autorização ou desconexão interfere no outro; usar alternância           |
 | Retorno automático após energia | Preferências persistidas; hora pelo telefone | Bitchat conecta e a ponte não volta a operar sem o aplicativo Meshtastic             |
 | C permite DMs                   | Bytes Noise podem ser opacos                 | Handshake expira, rota falha ou cliente exige estado ausente; não enfraquecer sessão |
 | Economia poupa bateria          | Intervalos/orçamento menores                 | Energia por mensagem não melhora ou disponibilidade cai abaixo da necessidade        |

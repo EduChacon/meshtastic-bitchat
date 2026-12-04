@@ -8,6 +8,54 @@ de duração. **As mudanças da `1.0.0-beta.5` à `1.0.0-beta.19` foram simulada
 em aparelho.** Os outros nove alvos foram apenas compilados. Fazer backup privado antes de
 instalar. Não há garantia de risco zero.
 
+**O que a próxima beta muda em relação à `1.0.0-beta.19`:** correções de uma revisão geral de
+segurança e de funcionamento.
+
+- **Cache cheio:** o cache de frames vistos recusava entradas novas quando cheio, e uma inscrição
+  Bluetooth ligada e desligada em laço, ou cerca de dois frames sem assinatura por segundo, paravam
+  o relé, a exportação, a importação e as conversas privadas. Agora o mais antigo cede lugar (512
+  entradas), os frames da própria ponte ficam fora, cada conexão e cada remetente têm uma cota antes
+  de entrar, e a ponte assina o próprio anúncio no máximo a cada 5 s. Um frame fica lembrado por
+  250 s, mais que a janela de ±120 s, para que um frame datado à frente não volte depois.
+- **Texto longo do Bitchat chega ao LoRa:** o aplicativo comprime o texto de 100 bytes ou mais, e a
+  ponte o recusava em silêncio (contado como `pol`). Agora ela o lê descomprimido, inclusive
+  comandos e prefixos, e o divide em até três partes; o que passar disso é contado como perdido.
+- **Quebras de linha** viram espaços também no texto público, nos dois sentidos: ninguém forja outro
+  apelido no LoRa nem uma linha `[bridge]` no Bitchat.
+- **Ligação com o MeshCore:** qualquer telefone pode se declarar ponte, então o texto `[MC nome]`
+  sai no LoRa como `MC nome (apelido): …`, com o apelido de quem o postou.
+- **Telefones próximos e a tabela:** a nota da `1.0.0-beta.19` dizia que os telefones próximos
+  sempre têm lugar na tabela, e não era verdade: um anúncio repassado por qualquer telefone também
+  contava, e umas 24 identidades autoassinadas, repassadas a cada 3 minutos, tomavam todas as
+  vagas. Agora só conta o anúncio que o telefone manda ele mesmo (TTL 7) pela própria conexão, cada
+  conexão tem no máximo duas identidades assim, e as repassadas cedem a vaga primeiro. Quem abrir
+  várias conexões ainda ocupa até duas vagas por conexão.
+- **Um link Bluetooth fica para o aplicativo Meshtastic:** três telefones Bitchat ocupavam todas as
+  conexões, e o dono não conectava o aplicativo (num rádio sem tela, nem mudava os ajustes). Agora
+  os telefones Bitchat ficam com dois links no ESP32 e um no nRF52; com esses ocupados, o rádio
+  anuncia como o firmware original, e um telefone a mais que conecte mesmo assim é desligado, o mais
+  novo primeiro. O limite da pilha Bluetooth não mudou.
+- **Mensagens diretas:** depois de um `@Fav oi` de qualquer pessoa, toda mensagem do favorito sem
+  `@` ia por 30 minutos ao telefone dela, inclusive as escritas ao dono. Agora, sem `@apelido`, só
+  vai a resposta (`Responder` no aplicativo Meshtastic) a uma das duas últimas mensagens do
+  telefone, nos 30 minutos seguintes. Uma mensagem guardada chega ao telefone que volta por outra
+  conexão Bluetooth assim que ele se anuncia, sem esperar que escreva na conversa.
+- **Português:** `!ponte` responde em português também a `on`, `off`, `local`, `lora`, `reset`, à
+  recusa do canal público e ao estado, e `!ponte ajuda` lista os comandos. Na conversa privada, as
+  palavras iguais nas duas línguas (`sos`, `radios`, `status`) seguem a língua usada antes.
+- **Tempo de ar:** o rádio repetia até três vezes o texto que ninguém retransmitia (`want_ack`), e
+  a conta de 10% da ponte só contava um envio. Agora a ponte só pede repetição quando um vizinho
+  direto que repete foi ouvido nas últimas 2 horas. Partes de pagamento inválidas, que qualquer um
+  no canal pode mandar, recebem no máximo uma recusa por minuto, só por mensagem direta a um nó de
+  chave conhecida, e as respostas de pagamento passam à frente do texto no máximo duas seguidas.
+- **49,7 dias ligado:** depois que o `millis()` dá a volta, a espera da partida do LoRa, a recusa de
+  provas de outra ponte e os intervalos do socorro, do recado e do teste de alcance não voltam.
+- **Hora:** a marca da última hora confiável vai no máximo até dez anos depois da compilação, para
+  que um GPS com a data errada não impeça os telefones de acertar a hora depois.
+- **Sem PIN:** em `No PIN`, outro aparelho pode usar o serviço Meshtastic do rádio ao mesmo tempo que
+  o dono, porque a ponte continua anunciando; agora está na [segurança](SECURITY.md).
+- **Só simulado e compilado:** 9796 verificações do fluxo completo.
+
 **O que a `1.0.0-beta.19` muda em relação à `1.0.0-beta.18`:** correções de segurança de uma
 revisão geral, as mesmas da ponte MeshCore `bitchat1.2`.
 
@@ -21,7 +69,8 @@ revisão geral, as mesmas da ponte MeshCore `bitchat1.2`.
   mantém se o texto de um telefone daqui aparecer no LoRa em até 60 s.
 - **Identidade:** outro aparelho não toma o ID (e o nome) de um telefone presente; um aparelho que o
   tomou antes de o telefone chegar o perde 3 minutos depois de parar de se anunciar (antes, ficava
-  com ele). Os telefones próximos sempre têm lugar na tabela, à frente dos conhecidos só pelo LoRa.
+  com ele). Os telefones próximos sempre têm lugar na tabela, à frente dos conhecidos só pelo LoRa
+  (não valia para identidades repassadas por outros telefones; corrigido na beta seguinte).
 - **Diário de mensagens:** registros feitos com a hora adiantada, depois corrigida, deixam de valer.
 - **Só simulado e compilado:** 2912 verificações do fluxo completo.
 
@@ -300,6 +349,8 @@ licenças, símbolos, manifestos e resultados dos testes. Não é arquivo para o
 A base permanece Meshtastic 2.7.26.54e0d8d.
 
 ## English
+
+**Next beta, after `1.0.0-beta.19` (simulated and compiled, not tested on a device):** fixes from a general security and function review. A full frame cache no longer stops the bridge: the oldest entry gives way, the bridge's own frames stay out, each link and each sender has a share, the bridge signs its own announce at most every 5 s, and a frame is remembered for 250 s. Long Bitchat text, which the app compresses from 100 bytes, now reaches LoRa in up to three parts. Line breaks in public text become spaces both ways. `[MC name]` text crosses as `MC name (poster)`. Only an announce a phone sends itself (TTL 7) on its own link marks it as nearby, at most two per link, so relayed identities no longer crowd out phones (the `1.0.0-beta.19` note said phones nearby always had a place; relayed announces broke that). One Bluetooth link is always left for the Meshtastic app: Bitchat phones get two on ESP32, one on nRF52. A node's direct message reaches a Bitchat phone only as a reply (`Reply`) to one of that phone's last two messages, or with its `@nickname`; kept mail reaches a phone back on another link. `!ponte` answers in Portuguese throughout, and `!ponte ajuda` lists the commands. The radio is asked to repeat LoRa text only when a relaying neighbour was heard within 2 hours; junk payment parts get at most one direct refusal a minute, and payment answers go ahead of text at most twice in a row. Timers survive the 49.7-day `millis()` wrap. The clock floor stops ten years after the build. No-PIN mode is documented in SECURITY.md. 9796 end-to-end checks.
 
 **One device reported working, on the previous version.** With `1.0.0-beta.4` on a Heltec V3 and Bitchat iOS 1.8.0, the operator reported the phone recognised (`Phones 1/1`, `People 2`) and text in both directions (`LoRa out 2 in 1`); the `!bridge` report of that session showed the new path in use (`path 9`, `in 230 out 59`, `wr 0`). It is one session on one device, with no endurance test. Versions up to `1.0.0-beta.3` did not exchange messages with the app: the phone connects and subscribes to the bridge service, but the bridge receives no write from it, with the Meshtastic app open or closed. The earlier `experimental.5` fails the same way on the same phone. The cause is not determined; the app only writes when iOS reports that the link accepts writes without response, and it has no other way to deliver data to a peripheral.
 

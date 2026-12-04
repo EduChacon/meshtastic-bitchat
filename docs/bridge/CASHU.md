@@ -36,7 +36,10 @@ resposta vai a todos no canal e chega como `✓?` (`não conferida`); confirme c
 ponte de destino manda as duas, a direta e a geral, porque a de quem paga pode ainda não conhecer a
 chave dela; a conferida vale mais. As chaves vêm das informações de nó ("NodeInfo") que os rádios
 trocam sozinhos. A conferência prova qual nó respondeu, não que ele seja a ponte certa: confira se
-o nome é o da ponte de quem recebe.
+o nome é o da ponte de quem recebe. Uma recusa (partes que não formam um pagamento válido) só vai
+como mensagem direta, a um nó cuja chave a ponte conhece, e no máximo uma por minuto: qualquer um no
+canal pode mandar partes, e elas não podem gastar o tempo de ar da ponte. As respostas passam à
+frente do texto que espera o LoRa, mas no máximo duas seguidas.
 
 c) **Pontes MeshCore e Meshtastic não trocam pagamentos entre si**: são redes de rádio
 diferentes. Duas pontes Meshtastic, ou duas MeshCore, sim.

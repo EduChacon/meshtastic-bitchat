@@ -43,7 +43,10 @@ canal pode mandar partes, e as recusas não podem gastar o tempo de ar da ponte.
 minuto. O mesmo pagamento (mesmo número e mesma mensagem, também quando chega repassado com outro
 TTL) ouvido de novo em 250 s não recebe outra resposta nem gasta esse orçamento. A mesma mensagem com
 outro número de pagamento é respondida à parte, para que uma cópia mandada antes com um número
-alheio não tome a resposta do pagamento verdadeiro. Um pagamento que chega tarde demais para os
+alheio não tome a resposta do pagamento verdadeiro; essa cópia, e a que chega depois dos 250 s,
+gasta o orçamento. A recusa de partes quebradas de propósito em torno do número e da mensagem
+verdadeiros fica à parte e também não toma a resposta dele, e nenhuma recusa segue uma resposta já
+dada. Um pagamento que chega tarde demais para os
 celulares só é anunciado como atrasado quando as duas assinaturas de quem paga conferem e o token
 passa pelas mesmas regras de um pagamento em tempo; senão, recebe a recusa. As respostas passam à
 frente do texto que espera o LoRa, mas no máximo duas seguidas.

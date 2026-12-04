@@ -12,6 +12,7 @@
 #include "airtime.h"
 #include "graphics/Screen.h"
 #include "main.h"
+#include "sleep.h"
 #include <Curve25519.h>
 #include <HKDF.h>
 #include <algorithm>
@@ -188,33 +189,49 @@ void BitchatBridgeModule::adoptPeerClock(Bytes frame, const Packet &packet, uint
     announcedAt = peerClockAt - 60000;
 }
 
+void BitchatBridgeModule::writeClockFloor()
+{
+    if (storageReady)
+        storage.putBytes("clock", &clockFloor, sizeof(clockFloor));
+    floorPending = false;
+}
+
+int BitchatBridgeModule::beforeRestart(void *)
+{
+    if (floorPending)
+        writeClockFloor();
+    return 0;
+}
+
 void BitchatBridgeModule::keepClock(uint32_t now)
 {
     const uint64_t trusted = trustedUtc();
-    const auto writeFloor = [this] {
-        if (storageReady)
-            storage.putBytes("clock", &clockFloor, sizeof(clockFloor));
-        floorPending = false;
-    };
     // Only a trusted time moves the floor kept across restarts, up to the limit; a phone could otherwise lock the
     // bridge in the future. A trusted time behind the floor (a wrong one was kept: a GPS ahead, corrected since)
     // lowers it at once, and is written at once, so a power cut cannot bring the wrong floor back; a time that keeps
-    // stepping back is written once in ten minutes at most (the floor in memory follows it at once).
+    // stepping back is written once in ten minutes at most (the floor in memory follows it at once), and before a
+    // restart or deep sleep.
     if (trusted && trusted < clockFloor) {
         clockFloor = std::min(trusted, CLOCK_FLOOR_MAX);
         clockSaved = true;
         clockSavedAt = now;
         if (clockLoweredAt && Throttle::isWithinTimespanMsAt(clockLoweredAt, FLOOR_LOWERED_MS, now)) {
             floorPending = true;
+            // (watched from the first time only; the watch ends with the module)
+            if (!restartWatched) {
+                rebootWatch.observe(&notifyReboot);
+                sleepWatch.observe(&notifyDeepSleep);
+                restartWatched = true;
+            }
             return;
         }
         clockLoweredAt = now ? now : 1;
-        writeFloor();
+        writeClockFloor();
         return;
     }
     if (floorPending && (!clockLoweredAt || !Throttle::isWithinTimespanMsAt(clockLoweredAt, FLOOR_LOWERED_MS, now))) {
         clockLoweredAt = now ? now : 1;
-        writeFloor();
+        writeClockFloor();
     }
     // Else it rises once an hour, so this writes rarely. The first trusted time after a start replaces it.
     if (trusted ? (clockSaved && Throttle::isWithinTimespanMsAt(clockSavedAt, 3600000, now))
@@ -224,7 +241,7 @@ void BitchatBridgeModule::keepClock(uint32_t now)
         clockFloor = std::min(trusted, CLOCK_FLOOR_MAX);
         clockSaved = true;
         clockSavedAt = now;
-        writeFloor();
+        writeClockFloor();
     } else {
         peerClockUtc += uint32_t(now - peerClockAt);
         peerClockAt = now;
@@ -643,6 +660,7 @@ void BitchatBridgeModule::closeWindows(uint32_t now)
             if (Peer *peer = runtime->peers->slot(i))
                 if (peer->directAt && !Throttle::isWithinTimespanMsAt(peer->directAt, PeerTable::DIRECT_MS, now))
                     peer->directAt = 0;
+    keepWriters(now);
 }
 
 void BitchatBridgeModule::openNativeWindow()
@@ -2120,10 +2138,11 @@ ProcessMessage BitchatBridgeModule::accept(const meshtastic_MeshPacket &packet)
     // on both sides, as an older bridge sends them as they are.
     if (standbyCheck && textReady && packet.channel == settings.textChannel &&
         packet.decoded.portnum == meshtastic_PortNum_TEXT_MESSAGE_APP && standbyBodySize) {
-        char heard[sizeof(packet.decoded.payload.bytes)];
+        // (bytes, as the text kept: a signed char would never match a byte past ASCII)
+        uint8_t heard[sizeof(packet.decoded.payload.bytes)];
         const size_t size = std::min(payload.size, sizeof(heard));
         std::memcpy(heard, payload.data, size);
-        plainLine(heard, size);
+        plainLine(reinterpret_cast<char *>(heard), size);
         if (std::search(heard, heard + size, standbyBody.begin(), standbyBody.begin() + standbyBodySize) != heard + size)
             standbyCheck = false;
     }

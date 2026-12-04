@@ -467,16 +467,20 @@ void BitchatBridgeModule::deliverPayment(const PayHeard &heard, uint32_t from)
     char unit[13] = "sat", payer[LABEL_LIMIT + 1] = "";
     PayOutcome outcome = checkPayment(heard, amount, unit, sizeof(unit), payer, sizeof(payer));
     // The payment, to answer it once (below): its number and its message without what relays change (the TTL),
-    // taken now, as forget() clears the parts.
-    Digest answerId;
+    // taken now, as forget() clears the parts. A refusal is kept apart: parts broken on purpose around the real
+    // number and message must not take the real payment's answer.
+    Digest answerId, refusalId;
     {
         Digest messageKey;
         if (packetDigest(crypto, heard.message, messageKey) != Result::Ok)
             crypto.hash(heard.message, messageKey);
-        uint8_t material[4 + 32];
+        uint8_t material[4 + 32 + 1];
         write32(material, heard.id);
         std::copy(messageKey.begin(), messageKey.end(), material + 4);
+        material[36] = 0;
         crypto.hash({material, sizeof(material)}, answerId);
+        material[36] = 1;
+        crypto.hash({material, sizeof(material)}, refusalId);
     }
     Digest announceId, messageId;
     if (outcome == PayOutcome::Delivered && (packetDigest(crypto, heard.announce, announceId) != Result::Ok ||
@@ -521,16 +525,19 @@ void BitchatBridgeModule::deliverPayment(const PayHeard &heard, uint32_t from)
     }
     // A payment is answered once: a copy heard again (its parts later, or relayed with another TTL) gets nothing and
     // spends nothing. The same message under another payment number is answered on its own, so that a copy sent first
-    // under a number of someone else's cannot take the real payment's answer. Every answer, whatever it says, draws
-    // on one budget, three in a row and then one a minute: anyone can sign a payment of their own, or replay one
-    // heard on the channel.
+    // under a number of someone else's cannot take the real payment's answer; a refusal of broken parts, under the
+    // same number and message, cannot either, and none follows an answer already given. Every answer, whatever it
+    // says, draws on one budget, three in a row and then one a minute: anyone can sign a payment of their own, or
+    // replay one heard on the channel.
     static_assert(PAY_ANSWER_BURST + DEDUP_MS / PAY_ANSWER_MS + 1 <= Runtime::PayState::ANSWERED,
                   "every message answered within the cache time stays known");
-    if (runtime->pay->answered.contains(answerId, now, DEDUP_MS) || !payAnswers.available(now, PAY_ANSWER_BURST, PAY_ANSWER_MS) ||
+    const Digest &kept = outcome == PayOutcome::Invalid ? refusalId : answerId;
+    if (runtime->pay->answered.contains(answerId, now, DEDUP_MS) || runtime->pay->answered.contains(kept, now, DEDUP_MS) ||
+        !payAnswers.available(now, PAY_ANSWER_BURST, PAY_ANSWER_MS) ||
         (outcome == PayOutcome::Invalid && !payRefusals.admit(now, PAY_REFUSAL_MS)))
         return;
     payAnswers.admit(now, PAY_ANSWER_BURST, PAY_ANSWER_MS);
-    runtime->pay->answered.insert(answerId, now, DEDUP_MS);
+    runtime->pay->answered.insert(kept, now, DEDUP_MS);
     uint8_t key[8]{};
     write32(key, nodeDB->getNodeNum());
     Runtime::PayItem ack;

@@ -10,6 +10,7 @@
 #include "BridgeText.h"
 #include "BridgeTunnel.h"
 #include "MeshModule.h"
+#include "Observer.h"
 #include "concurrency/OSThread.h"
 #include <Preferences.h>
 #include <memory>
@@ -345,6 +346,12 @@ class BitchatBridgeModule : public MeshModule, private concurrency::OSThread
     uint64_t trustedUtc() const;
     void adoptPeerClock(bitchat::Bytes frame, const bitchat::Packet &packet, uint16_t source);
     void keepClock(uint32_t now);
+    // A floor lowered again within FLOOR_LOWERED_MS waits to be written; a restart or deep sleep writes it first.
+    void writeClockFloor();
+    int beforeRestart(void *);
+    CallbackObserver<BitchatBridgeModule, void *> rebootWatch{this, &BitchatBridgeModule::beforeRestart},
+        sleepWatch{this, &BitchatBridgeModule::beforeRestart};
+    bool restartWatched = false;
     // The time for a packet this bridge sends: never the same twice.
     uint64_t nextTimestamp();
     // Private chats (BridgePrivate.cpp): a Noise packet addressed to this bridge.
@@ -372,6 +379,7 @@ class BitchatBridgeModule : public MeshModule, private concurrency::OSThread
     // The phone is here: heard in its chat or announcing itself on this radio within the last 30 s.
     bool phonePresent(const bitchat::PeerId &peer, uint32_t now);
     void forgetDirect();
+    void keepWriters(uint32_t now);
     void flushMailbox(bitchat::PrivateSession &session, uint32_t now);
     // A phone with mail announced itself: the bridge opens the chat.
     void phoneArrived(const bitchat::PeerId &peer, uint32_t now);

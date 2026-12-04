@@ -76,13 +76,17 @@ o mesmo nome) em dois casos:
      conhecido pelo túnel nem outra ponte); se dois telefones usam o mesmo apelido, só vale a forma com o
      começo do ID, `@apelido#xxxx`, como aparece no chat; com dois iguais e sem ela, a mensagem não vai a
      nenhum. Quando mais de um apelido cabe no começo do texto (`@bia oi tudo bem` serve a `bia` e a
-     `bia oi`), vale o mais longo, salvo se só um telefone de apelido mais curto escreveu àquele nó nos
-     últimos 30 minutos: aí a mensagem não vai a nenhum, para que um telefone chamado `bia oi` não leia
-     a resposta feita para `bia`;
+     `bia oi`), vale o mais longo, salvo se um telefone de apelido mais curto escreveu àquele nó nos
+     últimos 30 minutos, mesmo que o de apelido mais longo também tenha escrito: aí a mensagem não vai a
+     nenhum pelo apelido, para que um telefone chamado `bia oi` não leia a resposta feita para `bia`
+     (valem a forma com o começo do ID e a resposta do caso abaixo, a uma mensagem de um telefone cujo
+     apelido cabe no texto). A ponte compara só os telefones da tabela dela: quem escreveu a um nó guarda
+     o lugar na tabela enquanto durar essa conversa (30 minutos), mesmo calado, e ninguém o empurra para
+     fora nesse tempo; depois disso, outro telefone com o mesmo apelido pode tomar o lugar;
    - sem `@`, responde (`Responder` no aplicativo Meshtastic, que leva o número da mensagem
      respondida) a uma das duas últimas mensagens que o telefone mandou àquele nó, nos últimos 30
-     minutos. A conversa com um nó fica com o último telefone que lhe escreveu: as respostas às
-     mensagens de quem escreveu antes ficam com o dono. O que o nó escreve sem responder, mesmo logo
+     minutos. Cada telefone tem a sua conversa com o nó: a resposta a uma mensagem de quem escreveu
+     antes volta a ele, e não ao último telefone que escreveu. O que o nó escreve sem responder, mesmo logo
      depois, também é do dono, para que quem escreve a um favorito não leia o que ele manda ao dono.
 
    A mesma mensagem repetida pelo nó em até 2 minutos passa uma vez só. Todas as outras mensagens diretas

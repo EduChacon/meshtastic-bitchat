@@ -36,7 +36,8 @@ segurança e de funcionamento.
   começo do primeiro texto de um telefone daqui já com essa troca, como a outra ponte o manda. Sem
   isso, um texto com quebra de linha nunca seria achado, e a ponte sairia da espera com a outra
   ativa. Uma ponte de versão anterior manda as quebras como estão; por isso a procura troca as
-  quebras por espaços também no que ouve.
+  quebras por espaços também no que ouve. Um texto com acento (ou outro caractere fora do ASCII)
+  também nunca era achado, e a ponte saía da espera; corrigido.
 - **Ligação com o MeshCore:** qualquer telefone pode se declarar ponte, então o texto `[MC nome]`
   sai no LoRa como `MC nome (apelido): …`, com o apelido de quem o postou.
 - **Telefones próximos e a tabela:** a nota da `1.0.0-beta.19` dizia que os telefones próximos
@@ -46,7 +47,10 @@ segurança e de funcionamento.
   conexão tem no máximo duas identidades assim, e as repassadas cedem a vaga primeiro. Quem abrir
   várias conexões ainda ocupa até duas vagas por conexão. Quem reconectar muitas vezes no mesmo
   número de conexão, com identidades novas a cada vez, fica com no máximo quatro como diretas em 3
-  minutos, e um telefone que chega por outra conexão ainda encontra vaga.
+  minutos, e um telefone que chega por outra conexão ainda encontra vaga. Chegando a quatro, cede o
+  lugar a identidade mais nova de uma conexão anterior: o telefone que pega esse número depois nunca
+  fica de fora, e quem volta muitas vezes perde primeiro os próprios lugares. Um telefone que
+  escreveu a um nó guarda o lugar na tabela enquanto durar a conversa (30 minutos), mesmo calado.
 - **Conexão reaberta:** o número de uma conexão Bluetooth volta a ser usado quando o telefone sai.
   Na conta das duas identidades só entram as anunciadas desde que a conexão atual abriu, para que as
   de quem a tinha antes não tirem do próximo telefone o lugar de direto (e um impostor com o ID dele
@@ -69,9 +73,12 @@ segurança e de funcionamento.
   apelido entre os que já se anunciaram neste rádio. Qualquer aparelho que se anuncie escolhe o
   próprio apelido, e pode escolher o de outro; agora isso está na [segurança](SECURITY.md). Com
   dois apelidos iguais, vale só a forma com o começo do ID (`@apelido#xxxx`). Quando mais de um
-  apelido cabe no começo da mensagem, vale o mais longo, salvo se só um telefone de apelido mais
-  curto escreveu ao nó nos últimos 30 minutos: um telefone chamado `bia oi` não lê a resposta feita
-  a `bia`.
+  apelido cabe no começo da mensagem, vale o mais longo, salvo se um telefone de apelido mais curto
+  escreveu ao nó nos últimos 30 minutos, ainda que o de apelido mais longo também tenha escrito: um
+  telefone chamado `bia oi` não lê a resposta feita a `bia`. Nesse caso valem o começo do ID e a
+  resposta (`Responder`) a uma mensagem de um telefone cujo apelido cabe no texto. Cada telefone tem
+  a sua conversa com o nó: a resposta a quem escreveu antes volta a ele, e não ao último telefone que
+  escreveu.
 - **Português:** `!ponte` responde em português também a `on`, `off`, `local`, `lora`, `reset`, à
   recusa do canal público e ao estado, e `!ponte ajuda` lista os comandos. Na conversa privada, as
   palavras iguais nas duas línguas (`sos`, `radios`, `status`) seguem a língua usada antes.
@@ -87,7 +94,9 @@ segurança e de funcionamento.
   três seguidas, depois uma por minuto. O mesmo pagamento (número e mensagem, também repassado
   com outro TTL) ouvido de novo em 250 s não recebe outra resposta nem gasta o orçamento; a mesma
   mensagem com outro número é respondida à parte, para que uma cópia mandada antes com um número
-  alheio não tome a resposta do pagamento verdadeiro. Um pagamento atrasado passa pelas mesmas
+  alheio não tome a resposta do pagamento verdadeiro. A recusa de partes quebradas de propósito em
+  torno do número e da mensagem verdadeiros também fica à parte, e nenhuma recusa segue uma resposta
+  já dada. Um pagamento atrasado passa pelas mesmas
   regras de token de um pagamento em tempo; sem token, ou com um que a ponte recusaria em tempo,
   recebe a recusa e não o aviso de atraso. Limite conhecido: partes avulsas fazem a ponte pedir as
   que faltam, até duas vezes por pagamento incompleto, dentro da conta de tempo de ar dela
@@ -101,7 +110,8 @@ segurança e de funcionamento.
 - **Hora:** a marca da última hora confiável (aplicativo Meshtastic, NTP, GPS ou RTC) vai no máximo
   até dez anos depois da compilação, e uma hora confiável menor a substitui e é gravada logo, sem
   esperar a gravação de cada hora; uma hora que continua recuando é gravada no máximo uma vez a cada
-  dez minutos (a marca na memória a acompanha na hora), para não gastar a memória flash. O teto não protege de um GPS adiantado em menos de dez anos: com
+  dez minutos (a marca na memória a acompanha na hora), para não gastar a memória flash, e também
+  antes de um reinício ou do sono profundo. O teto não protege de um GPS adiantado em menos de dez anos: com
   essa marca e sem fonte confiável, a ponte fica sem hora e recusa os telefones. Para sair disso,
   basta conectar o aplicativo Meshtastic uma vez, ou ter NTP ou GPS com a hora certa; um GPS errado
   precisa ser desligado antes ([segurança](SECURITY.md)).
@@ -109,7 +119,7 @@ segurança e de funcionamento.
   ligar, como um recado novo.
 - **Sem PIN:** em `No PIN`, outro aparelho pode usar o serviço Meshtastic do rádio ao mesmo tempo que
   o dono, porque a ponte continua anunciando; agora está na [segurança](SECURITY.md).
-- **Só simulado e compilado:** 10662 verificações do fluxo completo.
+- **Só simulado e compilado:** 10882 verificações do fluxo completo.
 
 **O que a `1.0.0-beta.19` muda em relação à `1.0.0-beta.18`:** correções de segurança de uma
 revisão geral, as mesmas da ponte MeshCore `bitchat1.2`.
@@ -405,7 +415,7 @@ A base permanece Meshtastic 2.7.26.54e0d8d.
 
 ## English
 
-**Next beta, after `1.0.0-beta.19` (simulated and compiled, not tested on a device):** fixes from a general security and function review. A full frame cache no longer stops the bridge: the oldest entry gives way, the bridge's own frames stay out, each link and each sender has a share, the bridge signs its own announce at most every 5 s, and a frame is remembered for 250 s. An unsigned frame that only names a phone spends that phone's share on the link it came on, and private tunnel traffic has a share per link. One link at its full share can still push a fresh frame out of the cache within about 100 s, so it may come back (a known limit, see SECURITY.md). Long Bitchat text, which the app compresses from 100 bytes, now reaches LoRa in up to three parts. Line breaks, including U+0085, U+2028 and U+2029, become spaces both ways, in text and in every name the bridge writes; standby looks for the text with line breaks made spaces on both sides, so an older bridge's copy is found too. `[MC name]` text crosses as `MC name (poster)`. Only an announce a phone sends itself (TTL 7) on its own link marks it as nearby, at most two per link and four per link number within 3 minutes over reconnections, so relayed identities no longer crowd out phones (the `1.0.0-beta.19` note said phones nearby always had a place; relayed announces broke that). Only identities announced since the current connection opened count, as link numbers are reused. One Bluetooth link is kept from Bitchat phones for the Meshtastic app: they get two on ESP32, one on nRF52. Only a bond made with the PIN counts as the owner's (a Just Works bond does not), and a device that connects without joining Bitchat can still take that link. A node's direct message reaches a Bitchat phone only as a reply (`Reply`) to one of that phone's last two messages, or with its `@nickname` (not verified: any phone announced here picks its own; the longest nickname that fits wins, unless only a phone with a shorter one wrote to that node in the last 30 minutes); kept mail reaches a phone back on another link. `!ponte` answers in Portuguese throughout, and `!ponte ajuda` lists the commands. The radio is asked to repeat LoRa text only when a relaying neighbour was heard within 2 hours; junk payment parts get at most one direct refusal a minute, a payment too late for the phones is announced as late only when both of the payer's signatures check out and its token passes the same rules as a fresh one, all payment answers share one budget (three in a row, then one a minute), the same payment (number and message, whatever its TTL) is answered once in 250 s while the same message under another number is answered on its own, requests for missing parts stay outside that budget (junk parts make the bridge ask up to twice per open payment, within its airtime share: a known limit), and payment answers go ahead of text at most twice in a row. Timers, the note's delivery list, the names heard on LoRa and the IDs held for nearby phones survive the 49.7-day `millis()` wrap. The clock floor stops ten years after the build, and a lower trusted time replaces it at once (written at most once in ten minutes while it keeps stepping back); a GPS ahead by less than that still sets it, and the owner clears it by connecting the Meshtastic app once, or with NTP or a correct GPS (a wrong GPS must be turned off first; see SECURITY.md). A note kept by an older version is cleaned of line breaks on load. No-PIN mode is documented in SECURITY.md. 10662 end-to-end checks.
+**Next beta, after `1.0.0-beta.19` (simulated and compiled, not tested on a device):** fixes from a general security and function review. A full frame cache no longer stops the bridge: the oldest entry gives way, the bridge's own frames stay out, each link and each sender has a share, the bridge signs its own announce at most every 5 s, and a frame is remembered for 250 s. An unsigned frame that only names a phone spends that phone's share on the link it came on, and private tunnel traffic has a share per link. One link at its full share can still push a fresh frame out of the cache within about 100 s, so it may come back (a known limit, see SECURITY.md). Long Bitchat text, which the app compresses from 100 bytes, now reaches LoRa in up to three parts. Line breaks, including U+0085, U+2028 and U+2029, become spaces both ways, in text and in every name the bridge writes; standby looks for the text with line breaks made spaces on both sides, so an older bridge's copy is found too. `[MC name]` text crosses as `MC name (poster)`. Only an announce a phone sends itself (TTL 7) on its own link marks it as nearby, at most two per link and four per link number within 3 minutes over reconnections (at four, the newest from an earlier connection gives way, so a phone that comes later is never kept out), so relayed identities no longer crowd out phones (the `1.0.0-beta.19` note said phones nearby always had a place; relayed announces broke that). Only identities announced since the current connection opened count, as link numbers are reused. One Bluetooth link is kept from Bitchat phones for the Meshtastic app: they get two on ESP32, one on nRF52. Only a bond made with the PIN counts as the owner's (a Just Works bond does not), and a device that connects without joining Bitchat can still take that link. A node's direct message reaches a Bitchat phone only as a reply (`Reply`) to one of that phone's last two messages, or with its `@nickname` (not verified: any phone announced here picks its own; the longest nickname that fits wins, unless a phone with a shorter one wrote to that node in the last 30 minutes, even if the longer one wrote too; then only the ID label or a reply to a phone whose nickname fits reaches one; a phone that wrote keeps its place in the table for those 30 minutes, and each phone has its own conversation with a node); kept mail reaches a phone back on another link. `!ponte` answers in Portuguese throughout, and `!ponte ajuda` lists the commands. The radio is asked to repeat LoRa text only when a relaying neighbour was heard within 2 hours; junk payment parts get at most one direct refusal a minute, a payment too late for the phones is announced as late only when both of the payer's signatures check out and its token passes the same rules as a fresh one, all payment answers share one budget (three in a row, then one a minute), the same payment (number and message, whatever its TTL) is answered once in 250 s while the same message under another number is answered on its own, a refusal of parts broken on purpose around the real number and message is kept apart and none follows an answer, requests for missing parts stay outside that budget (junk parts make the bridge ask up to twice per open payment, within its airtime share: a known limit), and payment answers go ahead of text at most twice in a row. Timers, the note's delivery list, the names heard on LoRa and the IDs held for nearby phones survive the 49.7-day `millis()` wrap. The clock floor stops ten years after the build, and a lower trusted time replaces it at once (written at most once in ten minutes while it keeps stepping back, and before a restart or deep sleep); a GPS ahead by less than that still sets it, and the owner clears it by connecting the Meshtastic app once, or with NTP or a correct GPS (a wrong GPS must be turned off first; see SECURITY.md). A note kept by an older version is cleaned of line breaks on load. Standby now finds text with accents too. No-PIN mode is documented in SECURITY.md. 10882 end-to-end checks.
 
 **One device reported working, on the previous version.** With `1.0.0-beta.4` on a Heltec V3 and Bitchat iOS 1.8.0, the operator reported the phone recognised (`Phones 1/1`, `People 2`) and text in both directions (`LoRa out 2 in 1`); the `!bridge` report of that session showed the new path in use (`path 9`, `in 230 out 59`, `wr 0`). It is one session on one device, with no endurance test. Versions up to `1.0.0-beta.3` did not exchange messages with the app: the phone connects and subscribes to the bridge service, but the bridge receives no write from it, with the Meshtastic app open or closed. The earlier `experimental.5` fails the same way on the same phone. The cause is not determined; the app only writes when iOS reports that the link accepts writes without response, and it has no other way to deliver data to a peripheral.
 

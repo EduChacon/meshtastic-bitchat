@@ -137,6 +137,9 @@ struct Peer {
     uint32_t directAt = 0;
     // The Bluetooth link it last announced itself on directly.
     uint16_t link = 0xffff;
+    // It wrote to a LoRa node through this bridge lately (a conversation holds it): its place is not given to
+    // another, so that a name meant for it is still told from the names that look like it.
+    bool wrote = false;
     RateGate traffic;
     // Frames that are not signed only name their sender: they get a smaller share of their own, one for each
     // Bluetooth place they come through (the last one for the tunnel). Frames that name a phone from another link

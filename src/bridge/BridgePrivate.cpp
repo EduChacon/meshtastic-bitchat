@@ -669,11 +669,12 @@ void BitchatBridgeModule::directToLoRa(PrivateSession &session, const Peer &peer
     const uint32_t sentId = packet->id;
     service->sendToMesh(packet, RX_SRC_LOCAL, true);
     ++submittedRadio;
-    // The node's replies to this message go back to this phone for half an hour.
+    // The node's replies to this message go back to this phone for half an hour. Each phone's conversation with a
+    // node is kept on its own: another phone writing to the same node does not erase it.
     auto &conversations = runtime->privates->conversations;
     Conversation *slot = nullptr;
     for (auto &entry : conversations)
-        if (entry.used && entry.node == best->num) {
+        if (entry.used && entry.node == best->num && entry.peer == session.peer) {
             slot = &entry;
             break;
         }
@@ -681,9 +682,10 @@ void BitchatBridgeModule::directToLoRa(PrivateSession &session, const Peer &peer
         for (auto &entry : conversations)
             if (!slot || (slot->used && (!entry.used || int32_t(entry.at - slot->at) < 0)))
                 slot = &entry;
-    // The phone's message before this one to the same node may still get its reply; another phone's may not.
+    // The phone's message before this one to the same node may still get its reply.
     const uint32_t earlier = slot->used && slot->node == best->num && slot->peer == session.peer ? slot->sent[0] : 0;
     *slot = {best->num, session.peer, now, true, {sentId, earlier}};
+    keepWriters(now);
     snprintf(line, sizeof(line), "Enviado a %.*s pelo LoRa.", int(nameSize), name);
     say(line);
 }
@@ -701,12 +703,25 @@ void BitchatBridgeModule::directFromLoRa(uint32_t from, Bytes text, bool pkiEncr
         return;
     const uint32_t now = millis();
     PeerId target{};
-    bool found = false;
+    bool found = false, ambiguous = false;
+    const Bytes rest{text.data + 1, text.size - 1};
+    // Whether the name of the phone `id` (its label or nickname) starts the text after the '@'.
+    const auto fits = [&](const PeerId &id) {
+        const Peer *peer = runtime->peers->find(id);
+        if (!peer)
+            return false;
+        char label[LABEL_LIMIT + 8];
+        const size_t labelSize = peerLabel(*peer, label, sizeof(label));
+        return startsWithName(rest, label, labelSize) ||
+               startsWithName(rest, peer->announcement.nickname.data(),
+                              strnlen(peer->announcement.nickname.data(), peer->announcement.nickname.size()));
+    };
     if (text.data[0] == '@') {
         // Phones on this radio's Bluetooth side only. The longest name wins; two phones it could be, none. Nor
-        // does it win when only a phone with a shorter name that fits wrote to this node lately: a phone named
-        // "Teca oi" gets no answer meant for Teca.
-        const Bytes rest{text.data + 1, text.size - 1};
+        // does it win when a phone with a shorter name that fits wrote to this node lately, whether or not the longer
+        // one wrote too: a phone named "Teca oi" gets no answer meant for Teca. (The label with the start of the ID,
+        // given when a nickname is shared, names its phone whatever shorter name fits.) A reply (reply_id) to a
+        // phone's message still reaches it when its name is one of those that fit.
         const auto wrote = [&](const PeerId &id) {
             if (runtime->privates)
                 for (const auto &entry : runtime->privates->conversations)
@@ -716,7 +731,7 @@ void BitchatBridgeModule::directFromLoRa(uint32_t from, Bytes text, bool pkiEncr
             return false;
         };
         size_t bestSize = 0;
-        bool tie = false, bestWrote = false, shorterWrote = false;
+        bool tie = false, bestWrote = false, shorterWrote = false, bestMarked = false;
         for (size_t i = 0; i < PeerTable::CAPACITY; ++i) {
             const Peer *peer = runtime->peers->slot(i);
             if (!peer || peer->announcement.gateway || !peer->localAt)
@@ -738,6 +753,7 @@ void BitchatBridgeModule::directFromLoRa(uint32_t from, Bytes text, bool pkiEncr
                 bestSize = size;
                 target = peer->id;
                 bestWrote = hasWritten;
+                bestMarked = size == labelSize && labelSize != nickSize;
                 // A nickname two phones share names neither: the label with the start of the ID is needed.
                 tie = shared && size == nickSize && labelSize != nickSize;
             } else if (size == bestSize && peer->id != target) {
@@ -747,19 +763,18 @@ void BitchatBridgeModule::directFromLoRa(uint32_t from, Bytes text, bool pkiEncr
                 shorterWrote = shorterWrote || hasWritten;
             }
         }
-        if (bestSize && shorterWrote && !bestWrote)
+        if (bestSize && shorterWrote && !bestMarked)
             tie = true;
         if (bestSize && !tie) {
             text = afterName(rest, bestSize);
             found = true;
         }
-        if (tie)
-            return;
+        ambiguous = tie;
     }
     if (!found && replyId && runtime->privates)
         for (const auto &entry : runtime->privates->conversations)
             if (entry.used && entry.node == from && (entry.sent[0] == replyId || entry.sent[1] == replyId) &&
-                Throttle::isWithinTimespanMsAt(entry.at, CONVERSATION_MS, now)) {
+                Throttle::isWithinTimespanMsAt(entry.at, CONVERSATION_MS, now) && (!ambiguous || fits(entry.peer))) {
                 target = entry.peer;
                 found = true;
             }
@@ -926,5 +941,26 @@ void BitchatBridgeModule::forgetDirect()
         entry = {};
     for (auto &entry : runtime->privates->recentIn)
         entry = {};
+    keepWriters(millis());
+}
+
+// A conversation is forgotten after half an hour (and then not again 49.7 days on); the phones the others hold keep
+// their places in the table (Peer::wrote), at most one for each conversation.
+void BitchatBridgeModule::keepWriters(uint32_t now)
+{
+    if (!runtime || !runtime->peers)
+        return;
+    if (runtime->privates)
+        for (auto &entry : runtime->privates->conversations)
+            if (entry.used && !Throttle::isWithinTimespanMsAt(entry.at, CONVERSATION_MS, now))
+                entry = {};
+    for (size_t i = 0; i < PeerTable::CAPACITY; ++i)
+        if (Peer *peer = runtime->peers->slot(i)) {
+            peer->wrote = false;
+            if (runtime->privates)
+                for (const auto &entry : runtime->privates->conversations)
+                    if (entry.used && entry.peer == peer->id)
+                        peer->wrote = true;
+        }
 }
 #endif

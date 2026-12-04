@@ -75,10 +75,11 @@ Result PeerTable::announce(Crypto &crypto, Bytes frame, uint64_t nowUtc, uint32_
             }
     }
     if (!existing) {
-        // Phones announce every few seconds: only a peer silent for minutes gives up its slot.
+        // Phones announce every few seconds: only a peer silent for minutes gives up its slot. A phone that wrote
+        // to a LoRa node lately keeps it (a conversation holds it, and there are few).
         uint32_t oldest = STALE_MS - 1;
         for (auto &entry : entries)
-            if (now - entry.seenAt > oldest) {
+            if (!entry.wrote && now - entry.seenAt > oldest) {
                 oldest = now - entry.seenAt;
                 existing = &entry;
             }
@@ -86,7 +87,7 @@ Result PeerTable::announce(Crypto &crypto, Bytes frame, uint64_t nowUtc, uint32_
         // ago: a phone on its own link comes first, and a link holds only a few of those.
         if (!existing)
             for (auto &entry : entries)
-                if (entry.used && !direct(entry) && (!existing || int32_t(entry.seenAt - existing->seenAt) < 0))
+                if (entry.used && !entry.wrote && !direct(entry) && (!existing || int32_t(entry.seenAt - existing->seenAt) < 0))
                     existing = &entry;
         if (existing)
             *existing = {};
@@ -102,15 +103,25 @@ Result PeerTable::announce(Crypto &crypto, Bytes frame, uint64_t nowUtc, uint32_
     // on the link opened count against LINK_IDENTITIES: a handle number is reused once a phone leaves, and the
     // identities of the device that held it before must not keep the next phone out. A device may also connect
     // again and again, with new identities each time and its old ones (an old one counts as a new one on the new
-    // connection): a link number holds at most LINK_RECENT within DIRECT_MS.
+    // connection): a link number holds at most LINK_RECENT within DIRECT_MS. When it holds them all, the newest
+    // from a connection before this one gives way: a phone that comes is never kept out, and a device that comes
+    // back again and again gives up its own places before those of the phones that left earlier.
     if (link != 0xffff && !announcement.gateway) {
         size_t current = 0, recent = 0;
-        for (const auto &entry : entries)
+        Peer *before = nullptr;
+        for (auto &entry : entries)
             if (&entry != existing && entry.used && entry.link == link && direct(entry)) {
                 ++recent;
                 // (ages, not times: a connection may stay open for weeks)
-                current += !openedAt || uint32_t(now - entry.directAt) <= uint32_t(now - openedAt);
+                if (!openedAt || uint32_t(now - entry.directAt) <= uint32_t(now - openedAt))
+                    ++current;
+                else if (!before || uint32_t(now - entry.directAt) < uint32_t(now - before->directAt))
+                    before = &entry;
             }
+        if (current < LINK_IDENTITIES && recent >= LINK_RECENT && before) {
+            before->directAt = 0;
+            --recent;
+        }
         if (current < LINK_IDENTITIES && recent < LINK_RECENT) {
             existing->directAt = now ? now : 1;
             existing->link = link;

@@ -398,6 +398,59 @@ static void cashuTunnel(const Phone &ana, const Phone &bia, const PeerId &bridge
     run(3000);
     parts = payPackets();
     CHECK(parts.size() == 1 && parts[0].to == NODENUM_BROADCAST);
+    // Parts that make no payment, which anyone on the channel can send, buy no airtime: a refusal goes only to a node
+    // whose key this radio knows, as a direct message, once a minute at most, and never to everyone.
+    const auto junkFrom = [&](NodeNum node, uint32_t id) {
+        static const uint8_t junk[12] = {1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12};
+        PaySender sender;
+        CHECK(sender.start(id, {junk, 6}, {junk + 6, 6}, 0));
+        PayDatagram part;
+        while (sender.next(part))
+            payFrom(node, part);
+    };
+    fakeRadio.clear();
+    run(5000);
+    junkFrom(0x6262, 0x1001);
+    run(3000);
+    CHECK(payPackets().empty());
+    junkFrom(0x4444, 0x1002);
+    run(3000);
+    parts = payPackets();
+    CHECK(parts.size() == 1 && parts[0].to == 0x4444);
+    CHECK(readPayAnswer({parts[0].decoded.payload.bytes, parts[0].decoded.payload.size}, told) && told.kind == PayKind::Ack &&
+          told.id == 0x1002 && told.outcome == PayOutcome::Invalid);
+    fakeRadio.clear();
+    junkFrom(0x4444, 0x1003);
+    run(3000);
+    CHECK(payPackets().empty());
+    run(60000);
+    // Answers go ahead of text waiting for LoRa, two in a row at most: here a delivery (to the payer's bridge and to
+    // everyone) and a refusal, all three queued while Bia's text waits.
+    // Twice, a minute apart: the count starts again once the text is sent.
+    for (const uint32_t round : {0x55667799u, 0x5566779au}) {
+        fakeRadio.clear();
+        const std::string waiting = round & 1 ? "texto na fila" : "outro texto na fila";
+        bia.write(bia.say(waiting));
+        const Frame ruiAgain = rui.announce(), ruiPaid = rui.sayCompressed(locked);
+        PaySender again;
+        CHECK(again.start(round, ruiAgain.bytes(), ruiPaid.bytes(), 0));
+        while (again.next(d))
+            payFrom(0x4444, d);
+        junkFrom(0x4444, round + 0x100);
+        run(12000);
+        size_t textAt = fakeRadio.size(), answers = 0, answersFirst = 0;
+        for (size_t i = 0; i < fakeRadio.size(); ++i) {
+            if (fakeRadio[i].decoded.portnum == meshtastic_PortNum_TEXT_MESSAGE_APP && textAt == fakeRadio.size()) {
+                textAt = i;
+            } else if (fakeRadio[i].decoded.portnum == meshtastic_PortNum_PRIVATE_APP) {
+                ++answers;
+                answersFirst += textAt == fakeRadio.size();
+            }
+        }
+        CHECK(radio() == std::vector<std::string>{"bia: " + waiting});
+        CHECK(answers == 3 && answersFirst == 2);
+        run(60000);
+    }
     // A token piece without its name, from LoRa text, does not reach Bitchat.
     fakeSent.clear();
     fromLoRa(0x1234, open.substr(40, 120));

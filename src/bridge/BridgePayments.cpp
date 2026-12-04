@@ -31,6 +31,8 @@ constexpr uint32_t ANNOUNCE_FRESH_MS = 30000;
 constexpr uint32_t ANNOUNCE_WAIT_MS = 45000;
 // After a refusal from a bridge, another one may still take the payment for this long.
 constexpr uint32_t REFUSAL_GRACE_MS = 15000;
+// This radio refuses parts that make no payment once in this time at most.
+constexpr uint32_t PAY_REFUSAL_MS = 60000;
 
 // At most `limit` bytes of UTF-8, cut between characters.
 size_t clip(const char *text, size_t limit, char *out, size_t capacity)
@@ -467,6 +469,10 @@ void BitchatBridgeModule::deliverPayment(const PayHeard &heard, uint32_t from)
     // knows the other's, which proves who answered. Without that key a broadcast still tells the outcome.
     const auto *payerNode = nodeDB->getMeshNode(from);
     const bool direct = payerNode && payerNode->user.public_key.size == 32 && config.security.private_key.size == 32;
+    // Parts that make no payment can come from anyone on the channel, as many as they like: a refusal goes only to a
+    // node whose key this radio knows, never to everyone, and once a minute at most, so junk buys no airtime here.
+    if (outcome == PayOutcome::Invalid && (!direct || !payRefusals.admit(now, PAY_REFUSAL_MS)))
+        return;
     uint8_t key[8]{};
     write32(key, nodeDB->getNodeNum());
     Runtime::PayItem ack;
@@ -482,6 +488,8 @@ void BitchatBridgeModule::deliverPayment(const PayHeard &heard, uint32_t from)
         if (!runtime->pay->control.push(ack))
             reject(Result::Full);
     }
+    if (outcome == PayOutcome::Invalid)
+        return;
     ack.to = NODENUM_BROADCAST;
     if (!runtime->pay->control.push(ack))
         reject(Result::Full);

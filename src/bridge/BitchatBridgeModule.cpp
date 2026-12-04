@@ -2182,11 +2182,15 @@ bool BitchatBridgeModule::neighbourHeard() const
 void BitchatBridgeModule::sendRadio()
 {
     auto *item = runtime->radioQueue.front();
-    // A payment's answer goes first, and its parts when no text waits: the payer's two minutes are running.
-    if ((!item || (runtime->pay && runtime->pay->control.size())) && payDue()) {
+    // A payment's answer goes first, and its parts when no text waits: the payer's two minutes are running. Two
+    // answers in a row at most go ahead of waiting text, so a stream of them cannot hold the text back.
+    if ((!item || (runtime->pay && runtime->pay->control.size() && answersAhead < 2)) && payDue()) {
         if (airTime && airTime->isTxAllowedAirUtil() && airTime->isTxAllowedChannelUtil(true) &&
-            runtime->radioGate.admit(millis(), 1500))
+            runtime->radioGate.admit(millis(), 1500)) {
+            if (item)
+                ++answersAhead;
             sendPay();
+        }
         return;
     }
     if (!item)
@@ -2226,6 +2230,7 @@ void BitchatBridgeModule::sendRadio()
     tokens -= cost;
     runtime->radioQueue.pop();
     ++submittedRadio;
+    answersAhead = 0;
     service->sendToMesh(packet, RX_SRC_LOCAL, true);
 }
 

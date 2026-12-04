@@ -135,6 +135,10 @@ class BitchatBridgeModule : public MeshModule, private concurrency::OSThread
         bitchat::Digest messageId{};
     } payment;
     bitchat::RateGate paymentReplies;
+    // Refusals of a payment heard on LoRa: one a minute at most, and only to a node whose key this radio knows.
+    bitchat::RateGate payRefusals;
+    // Payment answers sent in a row while text waits; the text goes after two.
+    uint8_t answersAhead = 0;
     bool wasActive = false;
     bool textConflict = false;
     uint32_t textGuardAt = 0, conflictAt = 0, channelsAt = 0, announcedAt = 0, defaultChannelAt = 0;

@@ -867,6 +867,19 @@ void BitchatBridgeModule::phoneArrived(const PeerId &peer, uint32_t now)
         initiatePrivate(*session, now);
 }
 
+// A phone announced itself directly on `link`. When its private chat answers on another link, that link number may
+// be another phone's by now (numbers are reused after a disconnect): the chat's frames go to every phone until the
+// phone's next authenticated frame names its link again. The announce itself never sets the link, as any phone can
+// pass one on as if it were its own.
+void BitchatBridgeModule::privateLinkSeen(const PeerId &peer, uint16_t link)
+{
+    if (!runtime || !runtime->privates)
+        return;
+    for (auto &session : runtime->privates->slots)
+        if (session.used && session.peer == peer && session.link != NO_LINK && session.link != link)
+            session.link = NO_LINK;
+}
+
 // "dm off": nothing kept for phones and no conversation is remembered.
 void BitchatBridgeModule::forgetDirect()
 {

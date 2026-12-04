@@ -353,6 +353,7 @@ class BitchatBridgeModule : public MeshModule, private concurrency::OSThread
     void flushMailbox(bitchat::PrivateSession &session, uint32_t now);
     // A phone with mail announced itself: the bridge opens the chat.
     void phoneArrived(const bitchat::PeerId &peer, uint32_t now);
+    void privateLinkSeen(const bitchat::PeerId &peer, uint16_t link);
 };
 extern BitchatBridgeModule *bitchatBridge;
 static_assert(sizeof(BitchatBridgeModule) <= 4096, "Keep bridge buffers out of module construction");

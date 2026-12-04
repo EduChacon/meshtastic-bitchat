@@ -855,8 +855,69 @@ static void privateChat(const Phone &ana, const Phone &bia, const Phone &caio, c
     chatAna.ids.clear();
     chatAna.read(delivered, said);
     CHECK(said == std::vector<std::string>{"[MT Casa Norte] voltou?"});
+    // Back on her own link, her chat goes there only.
+    const auto privateTo = [](const Phone &phone, uint16_t link) {
+        size_t count = 0;
+        for (const auto &frame : received(link)) {
+            Packet p;
+            CHECK(decode({frame.data(), frame.size()}, p) == Result::Ok);
+            count += (p.type == 0x10 || p.type == 0x11) && p.directed() && p.recipient == phone.id;
+        }
+        return count;
+    };
+    CHECK(privateTo(ana, bia.handle) == 0 && privateTo(ana, caio.handle) == 0);
     chatAna.delivered(chatAna.ids.back());
     run(200);
+    // Ana comes back on another Bluetooth link, her chat still open, and a stranger took her old link number: the
+    // node's reply reaches Ana on her new link, instead of going to the stranger only and waiting there.
+    {
+        bleDisconnect(ana.handle);
+        bleDisconnect(caio.handle);
+        Phone stranger("estranho", 61, ana.handle), anaBack("ana", 1, caio.handle);
+        for (const auto *phone : {&stranger, &anaBack}) {
+            phone->connect();
+            phone->write(phone->announce());
+        }
+        run(400);
+        PrivatePhone back{anaBack, bridgeId};
+        back.send = chatAna.send;
+        back.receive = chatAna.receive;
+        clear();
+        directFromLoRa(0x7777, "mudou de lugar?", true, 0, lastToNode);
+        run(200);
+        back.read(delivered, said);
+        CHECK(said == std::vector<std::string>{"[MT Casa Norte] mudou de lugar?"});
+        // Her confirmation names the link again: what follows goes there only.
+        back.delivered(back.ids.back());
+        run(200);
+        clear();
+        back.message("V-1", "ponte");
+        run(200);
+        back.read(delivered, said);
+        CHECK(delivered == std::vector<std::string>{"V-1"} && said.size() == 1 && chatAna.fromBridge(0x11).empty());
+        // The stranger passes on Ana's next announce as if it were its own, ahead of hers: her chat does not move
+        // to the stranger's link.
+        const Frame passedOn = anaBack.announce();
+        stranger.write(passedOn);
+        anaBack.write(passedOn);
+        run(400);
+        clear();
+        directFromLoRa(0x7777, "ainda a\xc3\xad?", true, 0, lastToNode);
+        run(200);
+        back.read(delivered, said);
+        CHECK(said == std::vector<std::string>{"[MT Casa Norte] ainda a\xc3\xad?"});
+        back.delivered(back.ids.back());
+        run(200);
+        chatAna.send = back.send;
+        chatAna.receive = back.receive;
+        for (const auto *phone : {&stranger, &anaBack})
+            bleDisconnect(phone->handle);
+        for (const auto *phone : {&ana, &caio}) {
+            phone->connect();
+            phone->write(phone->announce());
+        }
+        run(400);
+    }
     // Half an hour after Ana last wrote to it, the node's messages are the owner's own again.
     clear();
     run(31 * 60 * 1000);

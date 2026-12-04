@@ -2,6 +2,7 @@
 #include "BitchatBridgeModule.h"
 #include "BridgeDefaults.h"
 #include "BridgeDiagnostics.h"
+#include "BridgeInflate.h"
 #include "BridgePlatform.h"
 #include "MeshService.h"
 #include "NodeDB.h"
@@ -1792,9 +1793,18 @@ bool BitchatBridgeModule::handleFrame(Bytes frame, uint16_t source, bool fromTun
     if (packet.type == 1 && packet.ttl == 7 && note.text[0] && !peer->announcement.gateway)
         deliverNote(packet, source);
     const bool publicMessage = packet.type == 2 && !packet.directed();
+    // The text as typed: the app compresses 100 bytes or more. Commands, prefixes, the standby check and the
+    // export all read this, never the payload. Longer than three LoRa messages, it is not read at all.
+    std::unique_ptr<std::array<uint8_t, PUBLIC_TEXT_LIMIT>> inflated;
+    Bytes said = packet.payload;
+    bool readable = !publicMessage || !packet.compressed();
+    if (!readable && allocateBuffer(inflated))
+        readable = messageText(packet, inflated->data(), inflated->size(), said);
+    if (!readable)
+        said = {};
     BridgeRequest asked;
-    if (publicMessage && !packet.compressed())
-        parseBridgeCommand(packet.payload, asked);
+    if (publicMessage && readable)
+        parseBridgeCommand(said, asked);
     if (asked.command != Command::None) {
         answerAsked(asked, *peer, packet.ttl == 7 && source != NO_LINK, now);
         return true;
@@ -1805,17 +1815,24 @@ bool BitchatBridgeModule::handleFrame(Bytes frame, uint16_t source, bool fromTun
     // Like any phone that stays in the house, the bridge keeps what it heard for whoever arrives later. The
     // newcomer shows a message only if it has met the author before: the app accepts a peer's announce for
     // fifteen minutes and then relies on the identities it remembers.
-    if (publicMessage && !startsWith(packet.payload, TUNNEL_PREFIX) && BITCHAT_HISTORY_ENTRIES &&
-        allocateBuffer(runtime->history))
+    if (publicMessage && !startsWith(said, TUNNEL_PREFIX) && BITCHAT_HISTORY_ENTRIES && allocateBuffer(runtime->history))
         runtime->history->keep(crypto, frame);
-    if (textReady && publicMessage && !startsWith(packet.payload, TUNNEL_PREFIX) &&
-        (!settings.reserved[1] || startsWith(packet.payload, LORA_PREFIX))) {
-        exportText(packet, *peer, id);
+    if (textReady && publicMessage && !readable) {
+        // Too long for three LoRa messages (or no memory to read it): it stays with the phones.
+        if (!settings.reserved[1]) {
+            reject(inflated ? Result::Oversize : Result::Full);
+            ++lost;
+        }
+        return true;
+    }
+    if (textReady && publicMessage && !startsWith(said, TUNNEL_PREFIX) &&
+        (!settings.reserved[1] || startsWith(said, LORA_PREFIX))) {
+        exportText(packet, said, *peer, id);
         return true;
     }
     if (tunnelReady) {
-        const bool publicText = publicMessage && !packet.compressed() && startsWith(packet.payload, TUNNEL_PREFIX) &&
-                                packet.payload.size <= TUNNEL_TEXT_LIMIT && validUtf8(packet.payload);
+        const bool publicText =
+            publicMessage && readable && startsWith(said, TUNNEL_PREFIX) && said.size <= TUNNEL_TEXT_LIMIT && validUtf8(said);
         const bool opaque = settings.privateTunnel && (packet.type == 0x10 || packet.type == 0x11 || packet.type == 0x25 ||
                                                        packet.type == 0x24 || packet.type == 0x26 || packet.type == 0x27);
         const bool presence = packet.type == 1 && peer->presence.admit(now, 30000);
@@ -1827,7 +1844,7 @@ bool BitchatBridgeModule::handleFrame(Bytes frame, uint16_t source, bool fromTun
     return true;
 }
 
-void BitchatBridgeModule::exportText(const Packet &packet, Peer &peer, const Digest &id)
+void BitchatBridgeModule::exportText(const Packet &packet, Bytes said, Peer &peer, const Digest &id)
 {
     Bytes body;
     char label[LABEL_LIMIT + 8];
@@ -1835,13 +1852,18 @@ void BitchatBridgeModule::exportText(const Packet &packet, Peer &peer, const Dig
     Result result;
     if (peer.announcement.gateway) {
         // Text from a bridge of this network already came from LoRa: sending it back would loop. What a
-        // bridge of the other network brought crosses to this one, once.
-        result = link ? foreignTextForLoRa(packet, label, sizeof(label), labelSize, body) : Result::Policy;
+        // bridge of the other network brought crosses to this one, once, under the name of who posted it too:
+        // anyone can claim to be that bridge.
+        char poster[LABEL_LIMIT + 8];
+        const size_t posterSize = peerLabel(peer, poster, sizeof(poster));
+        result = link ? foreignTextForLoRa(packet, said, {reinterpret_cast<const uint8_t *>(poster), posterSize}, label,
+                                           sizeof(label), labelSize, body)
+                      : Result::Policy;
     } else {
-        result = publicTextForLoRa(packet, body);
+        result = publicTextForLoRa(packet, said, body);
     }
     // A token never goes to LoRa as text, whoever brought it: only whole, by the payment tunnel.
-    if (result == Result::Ok && mentionsCashu(packet.payload))
+    if (result == Result::Ok && mentionsCashu(said))
         result = Result::Policy;
     if (result == Result::Ok && seen(id))
         result = Result::Duplicate;
@@ -2057,10 +2079,13 @@ ProcessMessage BitchatBridgeModule::accept(const meshtastic_MeshPacket &packet)
             result = runtime->tunnelFragments->accept(crypto, view, millis(), runtime->assembled);
         if (result == Result::Ok) {
             Packet inner;
+            // Tunnel text as typed, compressed by the app when 100 bytes or more.
+            std::array<uint8_t, TUNNEL_TEXT_LIMIT> typed;
+            Bytes innerText;
             if (decode(runtime->assembled.bytes(), inner) == Result::Ok &&
                 (inner.type == 1 ||
-                 (inner.type == 2 && !inner.directed() && !inner.compressed() && startsWith(inner.payload, TUNNEL_PREFIX) &&
-                  inner.payload.size <= TUNNEL_TEXT_LIMIT && validUtf8(inner.payload)) ||
+                 (inner.type == 2 && !inner.directed() && messageText(inner, typed.data(), typed.size(), innerText) &&
+                  startsWith(innerText, TUNNEL_PREFIX) && innerText.size <= TUNNEL_TEXT_LIMIT && validUtf8(innerText)) ||
                  (settings.privateTunnel && (inner.type == 0x10 || inner.type == 0x11 || inner.type == 0x25 ||
                                              inner.type == 0x24 || inner.type == 0x26 || inner.type == 0x27))))
                 handleFrame(runtime->assembled.bytes(), NO_LINK, true);

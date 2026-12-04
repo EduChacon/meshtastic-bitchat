@@ -133,14 +133,6 @@ static size_t utf8Fit(const char *text, size_t size, size_t capacity)
     return cut;
 }
 
-// Control characters and line breaks as spaces, so a label stays in front of the text, in both directions.
-static void plainLine(char *text, size_t size)
-{
-    for (size_t i = 0; i < size; ++i)
-        if (uint8_t(text[i]) < 0x20 || uint8_t(text[i]) == 0x7f)
-            text[i] = ' ';
-}
-
 static void clearSession(PrivateSession &session)
 {
     session.handshake.wipe();

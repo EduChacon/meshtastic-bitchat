@@ -334,13 +334,13 @@ const char *guideLine(bool portuguese, bool forApp, GuideMode mode, size_t index
     return (portuguese ? portugueseLines : english)[entry];
 }
 
-Result publicTextForLoRa(const Packet &p, Bytes &body)
+Result publicTextForLoRa(const Packet &p, Bytes text, Bytes &body)
 {
     body = {};
-    if (p.type != 2 || p.directed() || !p.signedPacket() || p.compressed() || p.replay() ||
-        startsWith(p.payload, TUNNEL_PREFIX) || startsWith(p.payload, IMPORT_PREFIX) || startsWith(p.payload, REPLY_PREFIX))
+    if (p.type != 2 || p.directed() || !p.signedPacket() || p.replay() || startsWith(text, TUNNEL_PREFIX) ||
+        startsWith(text, IMPORT_PREFIX) || startsWith(text, REPLY_PREFIX))
         return Result::Policy;
-    body = p.payload;
+    body = text;
     if (startsWith(body, LORA_PREFIX))
         body = {body.data + sizeof(LORA_PREFIX) - 1, body.size - (sizeof(LORA_PREFIX) - 1)};
     return body.size && validUtf8(body) ? Result::Ok : Result::Malformed;
@@ -364,33 +364,43 @@ bool crossedLoRaText(Bytes text, Bytes &name, Bytes &body)
     return false;
 }
 
-Result foreignTextForLoRa(const Packet &p, char *label, size_t capacity, size_t &labelSize, Bytes &body)
+Result foreignTextForLoRa(const Packet &p, Bytes text, Bytes poster, char *label, size_t capacity, size_t &labelSize, Bytes &body)
 {
     labelSize = 0;
     body = {};
     const size_t prefix = sizeof(FOREIGN_PREFIX) - 1, tag = sizeof(FOREIGN_TAG);
-    if (p.type != 2 || p.directed() || !p.signedPacket() || p.compressed() || p.replay() ||
-        !startsWith(p.payload, FOREIGN_PREFIX) || capacity < LABEL_LIMIT + 1)
+    if (p.type != 2 || p.directed() || !p.signedPacket() || p.replay() || !startsWith(text, FOREIGN_PREFIX) ||
+        capacity < LABEL_LIMIT + 1)
         return Result::Policy;
     size_t close = prefix;
-    while (close + 1 < p.payload.size && !(p.payload.data[close] == ']' && p.payload.data[close + 1] == ' '))
+    while (close + 1 < text.size && !(text.data[close] == ']' && text.data[close + 1] == ' '))
         ++close;
-    if (close + 1 >= p.payload.size)
+    if (close + 1 >= text.size)
         return Result::Malformed;
-    const Bytes name{p.payload.data + prefix, close - prefix};
-    body = {p.payload.data + close + 2, p.payload.size - close - 2};
+    const Bytes name{text.data + prefix, close - prefix};
+    body = {text.data + close + 2, text.size - close - 2};
     if (!name.size || !body.size || !validUtf8(body))
         return Result::Malformed;
     // One crossing only: text that came from this network must not return to it through the other one.
     Bytes inner, rest;
     if (networkTag(name) || crossedLoRaText(body, inner, rest))
         return Result::Policy;
+    // Who posted it, short: a bridge's own nickname is "LoRa bridge" and four digits.
+    static constexpr char BRIDGE_NAME[] = "LoRa bridge ";
+    if (startsWith(poster, BRIDGE_NAME) && poster.size > sizeof(BRIDGE_NAME) - 1)
+        poster = {poster.data + sizeof(BRIDGE_NAME) - 1, poster.size - (sizeof(BRIDGE_NAME) - 1)};
+    char by[13];
+    const size_t bySize = cleanLabel(poster, by, sizeof(by));
+    if (!bySize)
+        return Result::Malformed;
     std::memcpy(label, FOREIGN_TAG, tag - 1);
     label[tag - 1] = ' ';
-    const size_t cleaned = cleanLabel(name, label + tag, LABEL_LIMIT - tag + 1);
+    // "MC " + name + " (" + poster + ")" within the label limit; the name gives way first.
+    const size_t cleaned = cleanLabel(name, label + tag, LABEL_LIMIT - tag - bySize - 3 + 1);
     if (!cleaned)
         return Result::Malformed;
     labelSize = tag + cleaned;
+    labelSize += size_t(std::snprintf(label + labelSize, capacity - labelSize, " (%s)", by));
     return Result::Ok;
 }
 
@@ -416,6 +426,22 @@ size_t cleanLabel(Bytes name, char *output, size_t capacity)
         --size;
     output[size] = 0;
     return size;
+}
+
+void plainLine(char *text, size_t size)
+{
+    auto *c = reinterpret_cast<uint8_t *>(text);
+    for (size_t i = 0; i < size; ++i) {
+        size_t run = c[i] < 0x20 || c[i] == 0x7f ? 1 : 0;
+        if (c[i] == 0xc2 && i + 1 < size && c[i + 1] == 0x85)
+            run = 2;
+        else if (c[i] == 0xe2 && i + 2 < size && c[i + 1] == 0x80 && (c[i + 2] == 0xa8 || c[i + 2] == 0xa9))
+            run = 3;
+        if (run) {
+            std::memset(c + i, ' ', run);
+            i += run - 1;
+        }
+    }
 }
 
 Result planNativeText(size_t labelSize, Bytes body, TextPlan &plan)
@@ -447,6 +473,7 @@ Result makeNativeText(Bytes label, Bytes body, const TextPlan &plan, size_t part
         return Result::Oversize;
     std::memcpy(out.data.data(), head, count);
     std::memcpy(out.data.data() + count, body.data + plan.offsets[part], size);
+    plainLine(reinterpret_cast<char *>(out.data.data()) + count, size);
     out.size = size_t(count) + size;
     return Result::Ok;
 }
@@ -481,6 +508,7 @@ Result makeBitchatText(Bytes label, Bytes body, const TextPlan &plan, size_t par
         return Result::Oversize;
     std::memcpy(out.data.data(), head, count);
     std::memcpy(out.data.data() + count, body.data + plan.offsets[part], size);
+    plainLine(reinterpret_cast<char *>(out.data.data()) + count, size);
     out.size = size_t(count) + size;
     return Result::Ok;
 }

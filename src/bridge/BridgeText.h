@@ -24,6 +24,8 @@ constexpr char FOREIGN_PREFIX[] = "[MC ";
 constexpr char FOREIGN_TAG[] = "MC";
 constexpr char REPLY_PREFIX[] = "[bridge] ";
 constexpr size_t TUNNEL_TEXT_LIMIT = 127;
+// The longest public text the bridge reads once the app's compression is undone: what three LoRa messages carry.
+constexpr size_t PUBLIC_TEXT_LIMIT = TEXT_PARTS * LORA_TEXT_LIMIT;
 
 struct NativeText {
     std::array<uint8_t, TEXT_BUFFER> data{};
@@ -92,15 +94,22 @@ size_t formatTenths(int16_t tenths, char *out, size_t capacity, bool comma);
 enum class GuideMode : uint8_t { AllText, OnlyPrefixed, NoLora };
 constexpr size_t GUIDE_LINES = 4;
 const char *guideLine(bool portuguese, bool forApp, GuideMode mode, size_t index);
-Result publicTextForLoRa(const Packet &packet, Bytes &body);
+// `text`: the message as typed (the payload, inflated when the app compressed it).
+Result publicTextForLoRa(const Packet &packet, Bytes text, Bytes &body);
 // "MT " or "MC " opens the label of text that already went from one LoRa network to the other.
 bool networkTag(Bytes text);
 // Text the other network's bridge brought to Bitchat, "[MC name] text", to be taken across once: the
-// label for this side ("MC name") and the body. Text that already crossed is refused.
-Result foreignTextForLoRa(const Packet &packet, char *label, size_t capacity, size_t &labelSize, Bytes &body);
+// label for this side and the body. Anyone can claim to be that bridge, so the label keeps who posted it:
+// "MC name (poster)", with `poster` the cleaned label of the Bitchat peer that sent it ("LoRa bridge " left out).
+// Text that already crossed is refused.
+Result foreignTextForLoRa(const Packet &packet, Bytes text, Bytes poster, char *label, size_t capacity, size_t &labelSize,
+                          Bytes &body);
 // LoRa text that came from the other network, "MC name: text": the marked name and where the text starts.
 bool crossedLoRaText(Bytes text, Bytes &name, Bytes &body);
 size_t cleanLabel(Bytes name, char *output, size_t capacity);
+// Line breaks and other control characters as spaces (U+0085, U+2028 and U+2029 too, byte for byte), so the label
+// stays in front of the text it belongs to and no second speaker can be made up. `text` is valid UTF-8.
+void plainLine(char *text, size_t size);
 Result planNativeText(size_t labelSize, Bytes body, TextPlan &plan);
 Result makeNativeText(Bytes label, Bytes body, const TextPlan &plan, size_t part, NativeText &out);
 Result planBitchatText(size_t labelSize, Bytes body, TextPlan &plan);

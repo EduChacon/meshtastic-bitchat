@@ -127,25 +127,25 @@ static void identitiesAndText()
     Packet p;
     CHECK(decode(bytes(text), p) == Result::Ok);
     Bytes body;
-    CHECK(publicTextForLoRa(p, body) == Result::Ok);
+    CHECK(publicTextForLoRa(p, p.payload, body) == Result::Ok);
     p.flags |= 1;
-    CHECK(publicTextForLoRa(p, body) == Result::Policy);
+    CHECK(publicTextForLoRa(p, p.payload, body) == Result::Policy);
     p.flags &= uint8_t(~1);
-    CHECK(publicTextForLoRa(p, body) == Result::Ok);
+    CHECK(publicTextForLoRa(p, p.payload, body) == Result::Ok);
     // The prefix is optional; tunnel text and text another bridge imported never go to LoRa.
     Packet typed = p;
     typed.payload = utf8("plain chat");
-    CHECK(publicTextForLoRa(typed, body) == Result::Ok && body.size == 10);
+    CHECK(publicTextForLoRa(typed, typed.payload, body) == Result::Ok && body.size == 10);
     typed.payload = utf8("!lora hello");
-    CHECK(publicTextForLoRa(typed, body) == Result::Ok && body.size == 5 && body.data[0] == 'h');
+    CHECK(publicTextForLoRa(typed, typed.payload, body) == Result::Ok && body.size == 5 && body.data[0] == 'h');
     typed.payload = utf8("!lora ");
-    CHECK(publicTextForLoRa(typed, body) == Result::Malformed);
+    CHECK(publicTextForLoRa(typed, typed.payload, body) == Result::Malformed);
     typed.payload = utf8("!bctun hello");
-    CHECK(publicTextForLoRa(typed, body) == Result::Policy);
+    CHECK(publicTextForLoRa(typed, typed.payload, body) == Result::Policy);
     typed.payload = utf8("[MT Ana] hello");
-    CHECK(publicTextForLoRa(typed, body) == Result::Policy);
+    CHECK(publicTextForLoRa(typed, typed.payload, body) == Result::Policy);
     typed.payload = utf8("[bridge] Ready");
-    CHECK(publicTextForLoRa(typed, body) == Result::Policy);
+    CHECK(publicTextForLoRa(typed, typed.payload, body) == Result::Policy);
     // The self-test word, as phone keyboards send it; anything longer is ordinary
     // text.
     CHECK(bridgeCommand(utf8("!bridge")) == Command::Status && bridgeCommand(utf8(" !Ponte \n")) == Command::Status);
@@ -245,26 +245,43 @@ static void identitiesAndText()
         Bytes rest, crossedName, crossedBody;
         Packet foreign = p;
         foreign.payload = utf8("[MC Maria] oi");
-        CHECK(foreignTextForLoRa(foreign, crossing, sizeof(crossing), crossingSize, rest) == Result::Ok);
-        CHECK(std::string(crossing, crossingSize) == "MC Maria" && rest.size == 2);
+        CHECK(foreignTextForLoRa(foreign, foreign.payload, utf8("LoRa bridge 1a2b"), crossing, sizeof(crossing), crossingSize,
+                                 rest) == Result::Ok);
+        CHECK(std::string(crossing, crossingSize) == "MC Maria (1a2b)" && rest.size == 2);
+        // Anyone can add the bridge marker to an announce: the line keeps who posted it.
+        CHECK(foreignTextForLoRa(foreign, foreign.payload, utf8("Eve"), crossing, sizeof(crossing), crossingSize, rest) ==
+                  Result::Ok &&
+              std::string(crossing, crossingSize) == "MC Maria (Eve)");
+        CHECK(foreignTextForLoRa(foreign, foreign.payload, utf8("Eve\nMaria"), crossing, sizeof(crossing), crossingSize, rest) ==
+                  Result::Ok &&
+              std::string(crossing, crossingSize) == "MC Maria (EveMaria)");
+        CHECK(foreignTextForLoRa(foreign, foreign.payload, utf8(""), crossing, sizeof(crossing), crossingSize, rest) ==
+              Result::Malformed);
         foreign.payload = utf8("[MC um nome de r\xc3\xa1"
                                "dio muito comprido mesmo] oi");
-        CHECK(foreignTextForLoRa(foreign, crossing, sizeof(crossing), crossingSize, rest) == Result::Ok);
+        CHECK(foreignTextForLoRa(foreign, foreign.payload, utf8("LoRa bridge 1a2b"), crossing, sizeof(crossing), crossingSize,
+                                 rest) == Result::Ok);
         CHECK(crossingSize <= LABEL_LIMIT && validUtf8({reinterpret_cast<const uint8_t *>(crossing), crossingSize}));
+        CHECK(std::string(crossing, crossingSize).rfind("MC um nome", 0) == 0 &&
+              std::string(crossing, crossingSize).find(" (1a2b)") == crossingSize - 7);
         TextPlan crossingPlan;
         CHECK(planNativeText(crossingSize, rest, crossingPlan) == Result::Ok);
         for (const char *refused : {"[MC MT ana] de volta", "[MC MC ana] de volta", "[MC Maria] MT ana: de volta",
                                     "[MT ana] daqui", "plain", "[MC Maria]sem espa\xc3\xa7o"}) {
             foreign.payload = utf8(refused);
-            CHECK(foreignTextForLoRa(foreign, crossing, sizeof(crossing), crossingSize, rest) != Result::Ok);
+            CHECK(foreignTextForLoRa(foreign, foreign.payload, utf8("LoRa bridge 1a2b"), crossing, sizeof(crossing), crossingSize,
+                                     rest) != Result::Ok);
         }
         // A name that merely starts with the same letters is not a marking.
         foreign.payload = utf8("[MC MCZ Clube] pedal amanh\xc3\xa3");
-        CHECK(foreignTextForLoRa(foreign, crossing, sizeof(crossing), crossingSize, rest) == Result::Ok);
+        CHECK(foreignTextForLoRa(foreign, foreign.payload, utf8("LoRa bridge 1a2b"), crossing, sizeof(crossing), crossingSize,
+                                 rest) == Result::Ok);
         foreign.payload = utf8("[MC Maria] MT sem dois pontos");
-        CHECK(foreignTextForLoRa(foreign, crossing, sizeof(crossing), crossingSize, rest) == Result::Ok);
+        CHECK(foreignTextForLoRa(foreign, foreign.payload, utf8("LoRa bridge 1a2b"), crossing, sizeof(crossing), crossingSize,
+                                 rest) == Result::Ok);
         foreign.flags |= 1;
-        CHECK(foreignTextForLoRa(foreign, crossing, sizeof(crossing), crossingSize, rest) == Result::Policy);
+        CHECK(foreignTextForLoRa(foreign, foreign.payload, utf8("LoRa bridge 1a2b"), crossing, sizeof(crossing), crossingSize,
+                                 rest) == Result::Policy);
         CHECK(crossedLoRaText(utf8("MC Maria: oi"), crossedName, crossedBody) && crossedName.size == 8 && crossedBody.size == 2);
         CHECK(!crossedLoRaText(utf8("MC Maria sem dois pontos"), crossedName, crossedBody));
         CHECK(!crossedLoRaText(utf8("Maria: oi"), crossedName, crossedBody) &&
@@ -273,7 +290,7 @@ static void identitiesAndText()
     CHECK(bridgeCommand(utf8("!bridge o")) == Command::None && bridgeCommand(utf8("!bridge off now")) == Command::None);
     typed.payload = utf8("ok");
     typed.flags &= uint8_t(~2);
-    CHECK(publicTextForLoRa(typed, body) == Result::Policy);
+    CHECK(publicTextForLoRa(typed, typed.payload, body) == Result::Policy);
     std::array<uint8_t, 32> key{};
     key.fill(0x55);
     const uint8_t malformed[] = {0xf0, 0x80, 0x80, 0x80};
@@ -296,6 +313,21 @@ static void identitiesAndText()
     TextPlan plan;
     CHECK(planNativeText(3, utf8("oi"), plan) == Result::Ok && plan.count == 1);
     CHECK(makeNativeText(utf8("Ana"), utf8("oi"), plan, 0, native) == Result::Ok && string(native) == "Ana: oi");
+    // A line break cannot make up a second speaker, in either direction (U+2028 and U+0085 neither).
+    CHECK(planNativeText(3, utf8("oi\nBob: x"), plan) == Result::Ok &&
+          makeNativeText(utf8("Ana"), utf8("oi\nBob: x"), plan, 0, native) == Result::Ok && string(native) == "Ana: oi Bob: x");
+    CHECK(planBitchatText(3, utf8("oi\r\n[bridge] x"), plan) == Result::Ok &&
+          makeBitchatText(utf8("Ana"), utf8("oi\r\n[bridge] x"), plan, 0, native) == Result::Ok &&
+          string(native) == "[MT Ana] oi  [bridge] x");
+    {
+        char line[] = "a\xe2\x80\xa8"
+                      "b\xc2\x85"
+                      "c\xe2\x80\xa9"
+                      "d\x7f\xc3\xa1";
+        plainLine(line, sizeof(line) - 1);
+        CHECK(std::string(line) == "a   b  c   d \xc3\xa1");
+    }
+    CHECK(planNativeText(3, utf8("oi"), plan) == Result::Ok);
     CHECK(makeNativeText(utf8("Ana"), utf8("oi"), plan, 1, native) == Result::Malformed);
     CHECK(planNativeText(0, utf8("oi"), plan) == Result::Malformed);
     CHECK(planNativeText(3, {malformed, sizeof(malformed)}, plan) == Result::Malformed);
@@ -327,7 +359,7 @@ static void identitiesAndText()
     CHECK(makeBitchatText(utf8("Ana"), utf8("oi"), plan, 0, native) == Result::Ok && string(native) == "[MT Ana] oi");
     typed.flags |= 2;
     typed.payload = native.bytes();
-    CHECK(publicTextForLoRa(typed, body) == Result::Policy);
+    CHECK(publicTextForLoRa(typed, typed.payload, body) == Result::Policy);
     CHECK(planBitchatText(0, utf8("oi"), plan) == Result::Malformed);
     // The app re-encodes what it verifies and compresses payloads of 100 bytes or more, so signed text
     // from the bridge never reaches that size: a full-length LoRa message becomes several short ones.

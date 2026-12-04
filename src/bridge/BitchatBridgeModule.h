@@ -287,7 +287,8 @@ class BitchatBridgeModule : public MeshModule, private concurrency::OSThread
     void refreshChannels();
     // `slot`: the Bluetooth place it came through (BleInput), for its share of new frames.
     bool handleFrame(bitchat::Bytes frame, uint16_t source, bool fromTunnel, uint8_t slot = 0xff);
-    void exportText(const bitchat::Packet &packet, bitchat::Peer &peer, const bitchat::Digest &id);
+    // `said`: the text as typed (inflated when the app compressed it).
+    void exportText(const bitchat::Packet &packet, bitchat::Bytes said, bitchat::Peer &peer, const bitchat::Digest &id);
     // Cashu payments over LoRa, in BridgePayments.cpp.
     void rememberAnnounce(const bitchat::Packet &packet, bitchat::Bytes frame);
     bool carryCashu(const bitchat::Packet &packet, bitchat::Bytes frame, const bitchat::Peer &peer, const bitchat::Digest &id);

@@ -95,11 +95,11 @@ struct Phone {
         return packet(2, {reinterpret_cast<const uint8_t *>(message.data()), message.size()});
     }
     // A long message as the app sends it, compressed (here as stored DEFLATE blocks, which any inflater reads).
-    Frame sayCompressed(const std::string &message) const
+    Frame sayCompressed(const std::string &message, size_t block = 1000) const
     {
         std::vector<uint8_t> payload{uint8_t(message.size() >> 8), uint8_t(message.size())};
         for (size_t at = 0; at < message.size();) {
-            const size_t n = std::min<size_t>(message.size() - at, 1000);
+            const size_t n = std::min<size_t>(message.size() - at, block);
             const bool last = at + n == message.size();
             payload.insert(payload.end(), {uint8_t(last), uint8_t(n), uint8_t(n >> 8), uint8_t(~n), uint8_t(~n >> 8)});
             payload.insert(payload.end(), message.begin() + at, message.begin() + at + n);
@@ -1120,20 +1120,56 @@ int main()
     CHECK(talk == (std::vector<std::string>{"ana: vamos", "ana: agora", "ana: j\xc3\xa1"}));
     CHECK(bridge->drops() == lostBefore);
 
-    // Long text is split, never truncated; text for the tunnel or already imported is never exported.
+    // Long text is split, never truncated; text for the tunnel or already imported is never exported. The app
+    // compresses 100 bytes or more, so that is how long text arrives.
     fakeRadio.clear();
     std::string longText;
     while (longText.size() < 420)
         longText += "mensagem longa ";
-    bia.write(bia.say(longText));
+    bia.write(bia.sayCompressed(longText));
     bia.write(bia.say("!bctun teste"));
     bia.write(bia.say("[MT x] eco"));
+    bia.write(bia.sayCompressed("!bctun " + std::string(100, 'b')));
+    bia.write(bia.sayCompressed("[MT x] " + std::string(100, 'e')));
     run(12000);
     CHECK(radio().size() == 3 && radio()[0].rfind("bia (1/3): mensagem", 0) == 0 && radio()[2].rfind("bia (3/3): ", 0) == 0);
     std::string joined;
     for (const auto &part : radio())
         joined += part.substr(11);
     CHECK(joined == longText);
+    fakeRadio.clear();
+    const std::string medium =
+        "Encontro hoje as 17h no parque central, levem agua e lanche. Quem puder traga lanterna tambem, ok? Obrigado!";
+    caio.write(caio.sayCompressed(medium));
+    run(3000);
+    CHECK(medium.size() >= 100 && radio() == std::vector<std::string>{"caio: " + medium});
+    // Text for the tunnel goes by the tunnel, compressed or not, and never as text.
+    {
+        auto &tunnel = channels.items[2];
+        tunnel.role = meshtastic_Channel_Role_SECONDARY;
+        strcpy(tunnel.settings.name, "Tunel");
+        tunnel.settings.psk.size = 32;
+        tunnel.settings.psk.bytes[0] = 7;
+        CHECK(bridge->setChannel(true, 2));
+        run(2000);
+        fakeRadio.clear();
+        bia.write(bia.sayCompressed("!bctun " + std::string(105, 't')));
+        run(6000);
+        size_t fragments = 0;
+        for (const auto &packet : fakeRadio)
+            fragments += packet.decoded.portnum == meshtastic_PortNum_PRIVATE_APP && packet.channel == 2;
+        CHECK(radio().empty() && fragments >= 1);
+        CHECK(bridge->setChannel(true, 255));
+        tunnel = {};
+        tunnel.index = 2;
+        run(2000);
+    }
+    // A line break cannot make up a second speaker on LoRa.
+    fakeRadio.clear();
+    ana.write(ana.say("oi\nbia: mentira"));
+    run(3000);
+    CHECK(radio() == std::vector<std::string>{"ana: oi bia: mentira"});
+    fakeRadio.clear();
 
     // Optional mode for a busy mesh: only text typed with the prefix leaves by LoRa.
     fakeRadio.clear();
@@ -1142,6 +1178,12 @@ int main()
     caio.write(caio.say("!lora vai"));
     run(4000);
     CHECK(radio() == std::vector<std::string>{"caio: vai"});
+    // The prefix is found in compressed text too.
+    fakeRadio.clear();
+    caio.write(caio.sayCompressed("!lora " + medium));
+    caio.write(caio.sayCompressed(medium + " sem prefixo"));
+    run(4000);
+    CHECK(radio() == std::vector<std::string>{"caio: " + medium});
     CHECK(bridge->setPrefixOnly(false));
 
     // LoRa to Bitchat: a burst from the Meshtastic side reaches every phone, signed by the bridge.
@@ -1169,6 +1211,13 @@ int main()
         }
     }
     CHECK(bridge->drops() == lostBefore);
+
+    // Nor can a line break from LoRa make up an official bridge line in Bitchat.
+    fakeSent.clear();
+    fromLoRa(0x1234, "x\n[bridge] Pagamento recebido");
+    run(500);
+    CHECK(chat(bia.handle, &bridgeId) == std::vector<std::string>{"[MT R\xc3\xa1"
+                                                                  "dio Sul] x [bridge] Pagamento recebido"});
 
     // A full-length Meshtastic message arrives as several short signed messages, each below the size at
     // which the app would compress before verifying, and nothing is lost.
@@ -1202,6 +1251,26 @@ int main()
         run(200);
     }
     CHECK(chat(ana.handle, &bridgeId).size() == 70 && bridge->drops() == lostBefore);
+
+    // Longer than three LoRa messages carry: counted as not delivered, not dropped in silence.
+    fakeRadio.clear();
+    const uint32_t beforeLong = bridge->drops();
+    caio.write(caio.sayCompressed(std::string(PUBLIC_TEXT_LIMIT + 1, 'z')));
+    run(3000);
+    CHECK(radio().empty() && bridge->drops() == beforeLong + 1);
+
+    // A token is looked for in the text as typed, even when the payment path has no memory to read it (room
+    // for the text, not for the payment work); the compressed bytes need not show it.
+    fakeRadio.clear();
+    for (const char *typed : {"pague com casa", "pague com cash"}) {
+        const size_t freeBefore = fakeFree, tight = 24 * 1024 + 2000;
+        fakeFree = tight;
+        caio.write(caio.sayCompressed(typed + std::string("uBo2F0eDGq") + std::string(90, 'x'), 14));
+        run(3000);
+        fakeFree = freeBefore + fakeFree - tight;
+    }
+    CHECK(radio() == std::vector<std::string>{"caio: pague com casauBo2F0eDGq" + std::string(90, 'x')});
+    fakeRadio.clear();
 
     // Floods on the Bluetooth side. The cache of frames seen gives up its oldest entry when full, so the bridge
     // never stops; what each link and each claimed sender brings in is limited before it gets there, so a flood
@@ -1365,7 +1434,8 @@ int main()
     CHECK(bridge->linked());
     caio.write(other.say("[MC Maria] oi do MeshCore"), caio.handle);
     run(3000);
-    CHECK(radio() == std::vector<std::string>{"MC Maria: oi do MeshCore"});
+    // Anyone may claim to be a bridge: the line keeps who posted it, here the bridge "LoRa bridge 2".
+    CHECK(radio() == std::vector<std::string>{"MC Maria (2): oi do MeshCore"});
     fakeRadio.clear();
     // Text that already crossed, in either marking, stays where it is.
     caio.write(other.say("[MC MT Node Fixo] de volta"), caio.handle);
@@ -2047,6 +2117,15 @@ int main()
         CHECK(radio().size() == 1 && radio()[0] != "SOS: help needed (-23.55052, -46.63331)" &&
               radio()[0].rfind("SOS: help needed (-23.", 0) == 0);
         channels.items[1].settings.has_module_settings = false;
+        fakeRadio.clear();
+        // A long help request, compressed as the app sends it, is still a help request.
+        run(300000);
+        fakeSent.clear();
+        dora.write(dora.sayCompressed("!ponte sos " + std::string("perdida perto da cachoeira, ") +
+                                      "sem sinal de celular e com pouca bateria, mande ajuda por favor"));
+        run(3000);
+        CHECK(radio().size() == 1 && radio()[0].rfind("dora: SOS: perdida perto da cachoeira", 0) == 0);
+        CHECK(chat(dora.handle).size() == 1 && chat(dora.handle)[0].rfind("[bridge] SOS enviado ao LoRa", 0) == 0);
         fakeRadio.clear();
 
         // Range test: this radio's probe, and another bridge's answer with how it heard it.

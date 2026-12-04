@@ -30,6 +30,8 @@ int main()
     assert(bleSubscribers() == 0);
     NimBLEServer server;
     bleAttach(&server);
+    // A stack with links to spare beside these three phones; the place kept for the app is tested at the end.
+    bleStackLinks(8);
     bleConnect(7);
     bleConnect(7);
     bleConfigure(false, false, false);
@@ -251,8 +253,52 @@ int main()
     failAllocation = false;
     write(a);
     assert(bleReceive(received) && equalConstantTime(received.frame.bytes(), frame.bytes()));
+
+    // The stack holds three links and one stays for the Meshtastic app: the newest of three Bitchat phones goes.
+    bleShareChanged();
+    server.disconnected.clear();
+    bleStackLinks(3);
+    blePoll();
+    assert(server.disconnected == std::vector<uint16_t>{8} && bleShareChanged() && !bleAdvertise());
+    blePoll();
+    assert(server.disconnected.size() == 1);
+    bleDisconnect(8);
+    blePoll();
+    assert(server.disconnected.size() == 1 && !bleAdvertise());
+    // A phone that still reaches the radio (an address it kept) is let go as soon as it shows itself.
+    bleConnect(8);
+    blePoll();
+    assert(server.disconnected.size() == 1);
+    c.callbacks->onSubscribe(&c, &b, 1);
+    blePoll();
+    assert(server.disconnected.size() == 2 && server.disconnected[1] == 8);
+    bleDisconnect(8);
+    // The owner's phone runs both apps: once the Meshtastic app writes on its link, that link is the app's.
+    bleAppLink(9);
+    blePoll();
+    assert(bleShareChanged() && bleAdvertise());
+    bleConnect(8);
+    c.callbacks->onSubscribe(&c, &b, 1);
+    blePoll();
+    assert(server.disconnected.size() == 2 && bleShareChanged() && !bleAdvertise());
+    // The app's link closing gives its place back; a phone bonded to the radio is never let go either.
+    bleDisconnect(9);
+    bleConnect(9);
+    c.callbacks->onSubscribe(&c, &d, 1);
+    fakeBonded = {9};
+    blePoll();
+    assert(server.disconnected.size() == 2);
+    fakeBonded.clear();
+    blePoll();
+    assert(server.disconnected.size() == 3 && server.disconnected[2] == 9 && !bleAdvertise());
+    // Bluetooth starting again forgets who held the links.
+    bleDetach();
+    bleAttach(&server);
+    assert(bleAllocateBuffers());
+    bleConfigure(true, false, false);
+    assert(bleAdvertise());
     bleDetach();
     assert(liveBytes == 0);
-    std::puts("BLE adapter lifecycle, allocation failure, queues, fairness and "
-              "expiry: PASS (host fakes, no hardware)");
+    std::puts("BLE adapter lifecycle, allocation failure, queues, fairness, expiry and the app's reserved "
+              "link: PASS (host fakes, no hardware)");
 }

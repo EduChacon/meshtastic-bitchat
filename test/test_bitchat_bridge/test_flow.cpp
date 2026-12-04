@@ -1031,6 +1031,8 @@ int main()
                                                     "dio Sul");
 
     bleAttach(&server);
+    // A stack with links to spare, so the three phones below never fill it; its real three links are tested later.
+    bleStackLinks(8);
     bridge = new Bridge;
     run(1000);
     // First boot: local relay plus the dedicated public channel, with no menu step.
@@ -1656,6 +1658,39 @@ int main()
             phone->write(phone->announce());
         }
         run(1000);
+    }
+    // The stack holds three links and one always stays for the Meshtastic app: the newest of three Bitchat phones
+    // is let go, and the radio advertises as stock firmware does while two remain.
+    {
+        const size_t dropsBefore = server.disconnected.size();
+        const unsigned refreshes = fakeBluetooth.refreshes;
+        bleStackLinks(3);
+        run(100);
+        CHECK(server.disconnected.size() == dropsBefore + 1 && server.disconnected.back() == caio.handle);
+        CHECK(!bleAdvertise() && fakeBluetooth.refreshes == refreshes + 1);
+        bleDisconnect(caio.handle);
+        // The owner's app takes the place kept for it, and nobody else is let go, though Bitchat runs on the
+        // owner's phone too and subscribes on the same link.
+        const uint16_t owner = 40;
+        bleConnect(owner);
+        bleAppLink(owner);
+        auto &c = server.service.characteristic;
+        ble_gap_conn_desc ownerLink{owner};
+        c.callbacks->onSubscribe(&c, &ownerLink, 1);
+        run(1000);
+        CHECK(server.disconnected.size() == dropsBefore + 1 && !bleAdvertise());
+        // A phone leaves: the radio advertises for Bitchat again.
+        bleDisconnect(bia.handle);
+        run(100);
+        CHECK(bleAdvertise() && fakeBluetooth.refreshes == refreshes + 2);
+        bleDisconnect(owner);
+        bleStackLinks(8);
+        for (const auto *phone : {&bia, &caio}) {
+            phone->connect();
+            phone->write(phone->announce());
+        }
+        run(1000);
+        CHECK(server.disconnected.size() == dropsBefore + 1);
     }
     // The three-line self-test again, which the next check counts on.
     fakeApp.clear();

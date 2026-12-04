@@ -5,6 +5,9 @@
 #include <cstddef>
 #include <cstdint>
 
+// Bluefruit.begin(2, 0) in NRF52Bluetooth.cpp: two peripheral links, so one Bitchat phone beside the Meshtastic app.
+#define BITCHAT_STACK_LINKS 2
+
 struct ble_gap_conn_desc {
     uint16_t conn_handle;
     uint16_t conn_itvl;

@@ -10,6 +10,7 @@
 #include <bluefruit.h>
 #include <utility/bonding.h>
 #ifdef MESHTASTIC_ENABLE_BITCHAT
+#include "bridge/BridgeBle.h"
 #include "bridge/BridgePlatform.h"
 #endif
 static BLEService meshBleService = BLEService(BLEUuid(MESH_SERVICE_UUID_16));
@@ -130,6 +131,7 @@ void onCccd(uint16_t conn_hdl, BLECharacteristic *chr, uint16_t cccd_value)
     if (chr->uuid == fromNum.uuid || chr->uuid == logRadio.uuid) {
 #ifdef MESHTASTIC_ENABLE_BITCHAT
         connectionHandle = conn_hdl;
+        bitchat::bleAppLink(conn_hdl);
 #endif
         auto result = cccd_value == 2 ? chr->indicateEnabled(conn_hdl) : chr->notifyEnabled(conn_hdl);
         if (result) {
@@ -178,6 +180,7 @@ void onFromRadioAuthorize(uint16_t conn_hdl, BLECharacteristic *chr, ble_gatts_e
 {
 #ifdef MESHTASTIC_ENABLE_BITCHAT
     connectionHandle = conn_hdl;
+    bitchat::bleAppLink(conn_hdl);
 #endif
     if (request->offset == 0) {
         // If the read is long, we will get multiple authorize invocations - we only populate data on the first
@@ -196,6 +199,7 @@ void onToRadioWrite(uint16_t conn_hdl, BLECharacteristic *chr, uint8_t *data, ui
     LOG_INFO("toRadioWriteCb data %p, len %u", data, len);
 #ifdef MESHTASTIC_ENABLE_BITCHAT
     connectionHandle = conn_hdl;
+    bitchat::bleAppLink(conn_hdl);
 #endif
     if (memcmp(lastToRadio, data, len) != 0) {
         LOG_DEBUG("New ToRadio packet");

@@ -18,6 +18,20 @@ static constexpr const char *SERVICE_UUID = "F47B5E2D-4A9E-4C5A-9B3F-8E1D2C3A4B5
 static constexpr const char *CHAR_UUID = "A1B2C3D4-E5F6-4A5B-8C9D-0E1F2A3B4C5D";
 static constexpr const char *MESHTASTIC_UUID = "6ba1b218-15a8-461f-9fa8-5dcae273eafd";
 static constexpr size_t LINKS = 3;
+// Links the host stack holds at once (NimBLE-Arduino 1.4: 3; the nRF52 build sets 2). One of them always stays for
+// the Meshtastic app: Bitchat phones get the others.
+#ifndef BITCHAT_STACK_LINKS
+#ifdef CONFIG_BT_NIMBLE_MAX_CONNECTIONS
+#define BITCHAT_STACK_LINKS CONFIG_BT_NIMBLE_MAX_CONNECTIONS
+#else
+#define BITCHAT_STACK_LINKS 3
+#endif
+#endif
+static std::atomic<size_t> stackLinks{BITCHAT_STACK_LINKS};
+// The Meshtastic app's link, once it uses the mesh service.
+static std::atomic<uint16_t> appLink{NO_LINK};
+// Whether the Bitchat phones hold all the links they may, and whether that changed since the last look.
+static std::atomic<bool> shareFull{false}, shareChanged{false};
 static concurrency::Lock lock;
 static NimBLEServer *server = nullptr;
 static NimBLECharacteristic *characteristic = nullptr;
@@ -51,6 +65,10 @@ struct Connection {
     bool talked = false;
     uint16_t remoteStart = 0, remoteEnd = 0, remoteValue = 0, remoteCccd = 0;
     uint32_t remoteAt = 0;
+    // When it showed itself a Bitchat phone (subscribed or wrote here), in order; 0 not yet.
+    uint32_t joined = 0;
+    // Asked to leave, to keep the app's place.
+    bool released = false;
 };
 static std::array<Connection, LINKS> connections;
 static constexpr uint8_t NO_FRAME = 255;
@@ -152,7 +170,7 @@ struct Links : std::array<Link, LINKS> {
 static_assert(sizeof(Links) < 1024, "BLE startup must not reserve per-connection payloads");
 static std::unique_ptr<Links> links;
 static size_t nextReceive = 0;
-static uint32_t nextGeneration = 0;
+static uint32_t nextGeneration = 0, nextJoin = 0;
 
 static Link *findLink(uint16_t handle)
 {
@@ -213,8 +231,11 @@ class Callbacks : public NimBLECharacteristicCallbacks
             link->settled = link->welcome = true;
         }
         link->talked = true;
-        if (auto *connection = findConnection(handle))
+        if (auto *connection = findConnection(handle)) {
             connection->talked = true;
+            if (!connection->joined)
+                connection->joined = ++nextJoin;
+        }
         Packet whole;
         if (decode(chunk, whole) == Result::Ok) {
             // Bitchat sends one frame per write, so a whole frame ends any stalled partial stream.
@@ -275,6 +296,8 @@ class Callbacks : public NimBLECharacteristicCallbacks
         // subscription because the app publishes it anew each time it starts.
         for (auto &connection : connections)
             if (connection.handle == desc->conn_handle) {
+                if ((value & 1) && !connection.joined)
+                    connection.joined = ++nextJoin;
                 connection.remote = (value & 1) ? Remote::Wanted : Remote::Idle;
                 connection.remoteAt = millis();
                 connection.talked = false;
@@ -511,6 +534,8 @@ void bleDetach()
     characteristic = nullptr;
     links.reset();
     connections = {};
+    appLink = NO_LINK;
+    shareFull = false;
 }
 
 size_t bleBufferSize()
@@ -583,6 +608,8 @@ void bleConnect(uint16_t handle)
 
 void bleDisconnect(uint16_t handle)
 {
+    uint16_t app = handle;
+    appLink.compare_exchange_strong(app, NO_LINK);
     concurrency::LockGuard guard(&lock);
     for (auto &connection : connections)
         if (connection.handle == handle) {
@@ -614,9 +641,26 @@ void bleName(const char *name)
     snprintf(advertisedName, sizeof(advertisedName), "%s", name);
 }
 
+void bleAppLink(uint16_t handle)
+{
+    appLink = handle;
+}
+
+void bleStackLinks(size_t count)
+{
+    stackLinks = count;
+}
+
+bool bleShareChanged()
+{
+    return shareChanged.exchange(false);
+}
+
 bool bleAdvertise()
 {
-    if (!enabled || nativeWindow)
+    // While the Bitchat phones hold all the links they may, the radio advertises as stock firmware does: the
+    // Meshtastic app still finds it, and more Bitchat phones do not keep connecting only to be let go.
+    if (!enabled || nativeWindow || shareFull)
         return false;
     auto *advertising = NimBLEDevice::getAdvertising();
     advertising->stop();
@@ -799,10 +843,57 @@ static bool sendChunk(size_t index)
     return true;
 }
 
+// One of the stack's links always stays for the Meshtastic app: without it, phones nearby could keep the radio's
+// owner out, on a radio without a screen out of every setting. The newest Bitchat link beyond the others gives way.
+// A link the app uses, or a phone bonded to the radio (the owner's), never counts as Bitchat.
+static void keepAppPlace()
+{
+    struct Candidate {
+        uint16_t handle = NO_LINK;
+        uint32_t joined = 0;
+    };
+    std::array<Candidate, LINKS> candidates;
+    size_t count = 0;
+    NimBLEServer *target = nullptr;
+    {
+        concurrency::LockGuard guard(&lock);
+        target = server;
+        for (const auto &connection : connections)
+            if (connection.handle != NO_LINK && connection.joined && !connection.released && connection.handle != appLink)
+                candidates[count++] = {connection.handle, connection.joined};
+    }
+    const size_t allowed = stackLinks > 1 ? stackLinks - 1 : 1;
+    // The host stack is asked outside the bridge lock, which its own callbacks take.
+    size_t phones = 0;
+    const Candidate *newest = nullptr;
+    for (size_t i = 0; i < count; ++i) {
+        ble_gap_conn_desc desc{};
+        if (ble_gap_conn_find(candidates[i].handle, &desc) == 0 && desc.sec_state.encrypted && desc.sec_state.bonded)
+            continue;
+        ++phones;
+        if (!newest || int32_t(candidates[i].joined - newest->joined) > 0)
+            newest = &candidates[i];
+    }
+    const bool full = phones >= allowed;
+    if (shareFull.exchange(full) != full)
+        shareChanged = true;
+    if (phones <= allowed || !newest || !target)
+        return;
+    {
+        concurrency::LockGuard guard(&lock);
+        auto *connection = findConnection(newest->handle);
+        if (!connection || connection->released)
+            return;
+        connection->released = true;
+    }
+    target->disconnect(newest->handle);
+}
+
 void blePoll()
 {
     if (!enabled)
         return;
+    keepAppPlace();
     advanceRemote();
     // Bitchat discards a frame whose pieces arrive more than 250 ms apart, so each poll sends more than one.
     for (size_t index = 0; index < LINKS; ++index)

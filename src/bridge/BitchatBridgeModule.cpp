@@ -2202,6 +2202,9 @@ int32_t BitchatBridgeModule::work()
             bleDropConnections();
         advertisingChanged = true;
     }
+    // Bitchat phones came to hold all the links they may, or one left: the advertising follows (see bleAdvertise()).
+    if (bleShareChanged())
+        advertisingChanged = true;
     if (advertisingChanged) {
         bleConfigure(active, nativeWindow || clockWindow, settings.economy);
         // The radio's own name when it fits, otherwise "Mesh" with the same four-digit ending.

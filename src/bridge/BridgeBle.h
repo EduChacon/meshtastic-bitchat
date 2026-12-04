@@ -21,6 +21,13 @@ bool bleAllocateBuffers();
 void bleReleaseBuffers();
 void bleConnect(uint16_t handle);
 void bleDisconnect(uint16_t handle);
+// The Meshtastic app's link, once it writes or reads the mesh service: never counted as a Bitchat phone.
+void bleAppLink(uint16_t handle);
+// How many links the host stack holds; one always stays for the app (tests, and platforms that differ).
+void bleStackLinks(size_t count);
+// True once each time the Bitchat phones come to hold, or stop holding, all the links they may: the advertising
+// changes with it (see bleAdvertise()).
+bool bleShareChanged();
 void bleConfigure(bool enabled, bool nativeWindow, bool economy);
 // At most 11 characters: what is left of the scan response beside the Meshtastic service.
 void bleName(const char *name);

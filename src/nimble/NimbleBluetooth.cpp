@@ -430,6 +430,7 @@ class NimbleBluetoothToRadioCallback : public NimBLECharacteristicCallbacks
         int currentWriteCount = bluetoothPhoneAPI->writeCount.fetch_add(1);
 #ifdef MESHTASTIC_ENABLE_BITCHAT
         nimbleBluetoothConnHandle = desc->conn_handle;
+        bitchat::bleAppLink(desc->conn_handle);
 #endif
 
 #ifdef DEBUG_NIMBLE_ON_WRITE_TIMING
@@ -685,7 +686,8 @@ class NimbleBluetoothServerCallback : public NimBLEServerCallbacks
 #elif defined(MESHTASTIC_ENABLE_BITCHAT)
         // Another phone that pairs does not take the place of the app already connected.
         uint16_t none = BLE_HS_CONN_HANDLE_NONE;
-        nimbleBluetoothConnHandle.compare_exchange_strong(none, desc->conn_handle);
+        if (nimbleBluetoothConnHandle.compare_exchange_strong(none, desc->conn_handle))
+            bitchat::bleAppLink(desc->conn_handle);
 #else
         nimbleBluetoothConnHandle = desc->conn_handle;
 #endif

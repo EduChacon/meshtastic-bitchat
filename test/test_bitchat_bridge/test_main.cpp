@@ -203,6 +203,16 @@ static void identitiesAndText()
         CHECK(parseBridgeCommand(utf8("!ponte bateria"), request) && request.command == Command::Battery && request.portuguese);
         CHECK(parseBridgeCommand(utf8("!bridge battery"), request) && request.command == Command::Battery && !request.portuguese);
         CHECK(parseBridgeCommand(utf8("!ponte battery"), request) && request.portuguese);
+        // Words the same in both languages are marked, so a private chat can keep the language used before.
+        CHECK(parseBridgeCommand(utf8("!bridge sos"), request) && request.neutral && !request.portuguese);
+        CHECK(parseBridgeCommand(utf8("!bridge radios"), request) && request.neutral &&
+              parseBridgeCommand(utf8("!bridge local"), request) && request.neutral);
+        CHECK(parseBridgeCommand(utf8("!bridge socorro"), request) && !request.neutral &&
+              parseBridgeCommand(utf8("!bridge battery"), request) && !request.neutral &&
+              parseBridgeCommand(utf8("!ponte bateria"), request) && !request.neutral &&
+              parseBridgeCommand(utf8("!ponte"), request) && !request.neutral);
+        CHECK(parseBridgeCommand(utf8("!ponte ajuda"), request) && request.command == Command::Help && request.portuguese &&
+              parseBridgeCommand(utf8("!bridge ajuda"), request) && request.portuguese);
         CHECK(bridgeCommand(utf8("!bridge radios")) == Command::Radios && bridgeCommand(utf8("!ponte teste")) == Command::Test &&
               bridgeCommand(utf8("!bridge test")) == Command::Test &&
               bridgeCommand(utf8("!bridge prefix on")) == Command::PrefixOn &&

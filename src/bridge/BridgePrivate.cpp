@@ -414,14 +414,21 @@ void BitchatBridgeModule::privateRequest(PrivateSession &session, const Peer &pe
         return;
     }
     BridgeRequest asked;
-    // In the private chat the command words are enough: "bateria" as "!ponte bateria".
+    // In the private chat the command words are enough: "bateria" as "!ponte bateria". "!ponte" or "!bridge" typed
+    // in full chooses the language; a bare word the same in both languages (sos, radios, status) keeps the one the
+    // phone used before.
     char line[COMMAND_TEXT_LIMIT + 1];
-    if (!parseBridgeCommand(text, asked)) {
+    if (parseBridgeCommand(text, asked)) {
+        session.portuguese = asked.portuguese;
+    } else {
         if (sameWord(text, "ponte") || sameWord(text, "estado")) {
             asked.command = Command::Status;
             asked.portuguese = true;
-        } else if (sameWord(text, "bridge") || sameWord(text, "status")) {
+        } else if (sameWord(text, "bridge")) {
             asked.command = Command::Status;
+        } else if (sameWord(text, "status")) {
+            asked.command = Command::Status;
+            asked.neutral = true;
         } else {
             for (const char *prefix : {"!bridge ", "!ponte "}) {
                 const size_t length = std::strlen(prefix);
@@ -432,6 +439,12 @@ void BitchatBridgeModule::privateRequest(PrivateSession &session, const Peer &pe
                 if (parseBridgeCommand({reinterpret_cast<const uint8_t *>(line), length + text.size}, asked))
                     break;
             }
+        }
+        if (asked.command != Command::None) {
+            if (asked.neutral)
+                asked.portuguese = session.portuguese;
+            else
+                session.portuguese = asked.portuguese;
         }
     }
     if (asked.command == Command::None || asked.command == Command::Help) {

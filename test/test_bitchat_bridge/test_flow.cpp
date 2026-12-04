@@ -596,10 +596,26 @@ static void privateChat(const Phone &ana, const Phone &bia, const Phone &caio, c
     CHECK((delivered == std::vector<std::string>{"ID-2", "ID-3", "ID-4", "ID-5"}));
     CHECK(said.size() == 3 + GUIDE_LINES);
     CHECK(said[0] == "Battery: 3.92 V, about 72%.");
-    CHECK(said[1].rfind("Ready: Bitchat + LoRa. Phones ", 0) == 0);
+    // "ponte" asks for the state in Portuguese.
+    CHECK(said[1].rfind("Pronta: Bitchat + LoRa. Telefones ", 0) == 0);
     CHECK(said[2].rfind("Ponte LoRa. Escreva: ponte (estado), bateria", 0) == 0 && said[2].find("@contato") != std::string::npos);
     for (size_t i = 0; i < GUIDE_LINES; ++i)
         CHECK(said[3 + i] == guideLine(true, false, GuideMode::AllText, i));
+    // A word the same in both languages answers in the one the phone used last: Portuguese after "guia", English
+    // after "battery".
+    clear();
+    run(5000);
+    chatAna.message("ID-6", "radios");
+    run(1100);
+    chatAna.message("ID-7", "battery");
+    run(1100);
+    chatAna.message("ID-7r", "radios");
+    run(200);
+    chatAna.read(delivered, said);
+    CHECK(said.size() == 3 && said[0].rfind("R\xc3\xa1"
+                                            "dios: s\xc3\xb3 no aplicativo",
+                                            0) == 0);
+    CHECK(said[1] == "Battery: 3.92 V, about 72%." && said[2].rfind("Radios: only in the radio's own app", 0) == 0);
     // The public chat's spacing is not touched: someone asking there right after is answered.
     clear();
     bia.write(bia.say("!ponte bateria"));
@@ -1725,7 +1741,8 @@ int main()
     ana.write(ana.say("!ponte"));
     run(3000);
     CHECK(radio().empty() && chat(ana.handle, &bridgeId).size() == 1 && chat(bia.handle, &bridgeId).size() == 1);
-    CHECK(chat(ana.handle, &bridgeId)[0].rfind("[bridge] Ready: Bitchat + LoRa. Phones 3, people ", 0) == 0);
+    // Asked with !ponte, it answers in Portuguese.
+    CHECK(chat(ana.handle, &bridgeId)[0].rfind("[bridge] Pronta: Bitchat + LoRa. Telefones 3, pessoas ", 0) == 0);
     CHECK(chat(ana.handle, &bridgeId)[0].size() < 100 && chat(bia.handle, &ana.id) == std::vector<std::string>{"!ponte"});
     // Several people asking at once get one answer; a reset is not accepted from
     // Bitchat.
@@ -1807,7 +1824,8 @@ int main()
     const size_t dropsBefore = server.disconnected.size();
     fromLoRa(0, "!ponte reset");
     run(100);
-    CHECK(fakeApp.size() == 4 && app(3).find("restarts in 3 s") != std::string::npos);
+    CHECK(fakeApp.size() == 4 && app(3) == "[bridge] O Bluetooth reinicia em 3 s. Depois abra o Bitchat perto do r\xc3\xa1"
+                                           "dio e espere 1 min.");
     CHECK(fakeServiceChanges == 1 && server.disconnected.size() == dropsBefore);
     run(3100);
     CHECK(fakeServiceChanges == 1 && server.disconnected.size() == dropsBefore + 3);
@@ -2467,10 +2485,11 @@ int main()
     CHECK(fakeApp[2].channel == 1 && bridge->enabled());
     fromLoRa(0, "!ponte local", 1);
     run(1100);
-    CHECK(bridge->textChannel() == 255 && bridge->enabled() && app(3).rfind("[bridge] Bitchat only:", 0) == 0);
+    // !ponte answers in Portuguese.
+    CHECK(bridge->textChannel() == 255 && bridge->enabled() && app(3).rfind("[bridge] S\xc3\xb3 Bitchat:", 0) == 0);
     fromLoRa(0, "!ponte off", 1);
     run(1100);
-    CHECK(!bridge->enabled() && app(4).rfind("[bridge] Bridge turned off.", 0) == 0);
+    CHECK(!bridge->enabled() && app(4) == "[bridge] Ponte desligada. Envie !ponte on para ligar de novo.");
     fromLoRa(0, "!bridge help", 1);
     run(1100);
     CHECK(fakeApp.size() == 8 && app(5).rfind("[bridge] !bridge shows the state.", 0) == 0 && app(5).size() <= 200 &&
@@ -2488,7 +2507,7 @@ int main()
     CHECK(!bridge->linked() && app(6).rfind("[bridge] Link off", 0) == 0);
     fromLoRa(0, "!Ponte Link On", 1);
     run(1100);
-    CHECK(bridge->linked() && app(7).rfind("[bridge] Link on", 0) == 0);
+    CHECK(bridge->linked() && app(7).rfind("[bridge] Link ligado", 0) == 0);
     // The screen menu's battery saver can be chosen by text, for radios without a screen. It shows in the
     // state and is kept.
     CHECK(!bridge->economy());
@@ -2500,10 +2519,25 @@ int main()
     CHECK(fakeApp.size() == 12 && app(9).find("\nSaver on, kept ") != std::string::npos);
     fromLoRa(0, "!Ponte Economy Off", 1);
     run(1100);
-    CHECK(!bridge->economy() && app(12) == "[bridge] Battery saver off.");
+    CHECK(!bridge->economy() && app(12) == "[bridge] Economia de bateria desligada.");
     fromLoRa(0, "!bridge", 1);
     run(1100);
     CHECK(app(13).find("\nSaver off, kept ") != std::string::npos);
+    // The state and the help in Portuguese.
+    {
+        const size_t before = fakeApp.size();
+        fromLoRa(0, "!ponte", 1);
+        run(1100);
+        CHECK(fakeApp.size() == before + 3 && app(before).find("\nEconomia desligada, guardadas ") != std::string::npos &&
+              app(before).find(", pessoas ") != std::string::npos && app(before).size() <= 200);
+        fromLoRa(0, "!ponte ajuda", 1);
+        run(1100);
+        CHECK(fakeApp.size() == before + 6 && app(before + 3).rfind("[bridge] !ponte mostra o estado.", 0) == 0 &&
+              app(before + 4).rfind("[bridge] Tamb\xc3\xa9m: prefix on", 0) == 0 &&
+              app(before + 5).rfind("[bridge] privado on, privado off", 0) == 0);
+        for (size_t i = before + 3; i < before + 6; ++i)
+            CHECK(app(i).size() <= 200 && app(i).back() == '.');
+    }
     // The guide in the app attached to the radio, in either language.
     {
         const size_t before = fakeApp.size();

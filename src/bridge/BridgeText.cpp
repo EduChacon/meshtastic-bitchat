@@ -131,21 +131,22 @@ bool parseBridgeCommand(Bytes text, BridgeRequest &out)
         out.portuguese = ponte;
         return true;
     }
+    // Which language a word belongs to; some are the same in both.
+    enum Language : uint8_t { BOTH, EN, PT };
     // Commands that take text after them.
     static const struct {
         const char *word;
         Command command;
-        bool portuguese;
-    } withText[] = {{"note", Command::Note, false},
-                    {"recado", Command::Note, true},
-                    {"sos", Command::Sos, false},
-                    {"socorro", Command::Sos, true}};
+        Language language;
+    } withText[] = {
+        {"note", Command::Note, EN}, {"recado", Command::Note, PT}, {"sos", Command::Sos, BOTH}, {"socorro", Command::Sos, PT}};
     for (const auto &choice : withText)
         if (opensWith(rest, choice.word)) {
             const size_t length = std::strlen(choice.word);
             out.argument = trimmed({rest.data + length, rest.size - length});
             out.command = choice.command;
-            out.portuguese = ponte || choice.portuguese;
+            out.portuguese = ponte || choice.language == PT;
+            out.neutral = choice.language == BOTH;
             if (out.command == Command::Note && ((out.argument.size == 3 && opensWith(out.argument, "off")) ||
                                                  (out.argument.size == 6 && opensWith(out.argument, "apagar")))) {
                 out.command = Command::NoteOff;
@@ -163,32 +164,33 @@ bool parseBridgeCommand(Bytes text, BridgeRequest &out)
     static const struct {
         const char *word;
         Command command;
-        bool portuguese;
-    } choices[] = {{"reset", Command::Reset, false},
-                   {"on", Command::On, false},
-                   {"off", Command::Off, false},
-                   {"local", Command::Local, false},
-                   {"lora", Command::Lora, false},
-                   {"help", Command::Help, false},
-                   {"link on", Command::LinkOn, false},
-                   {"link off", Command::LinkOff, false},
-                   {"economy on", Command::EconomyOn, false},
-                   {"economy off", Command::EconomyOff, false},
-                   {"guide", Command::Guide, false},
-                   {"guia", Command::GuidePt, true},
-                   {"who", Command::Who, false},
-                   {"quem", Command::WhoPt, true},
-                   {"prefix on", Command::PrefixOn, false},
-                   {"prefix off", Command::PrefixOff, false},
-                   {"battery", Command::Battery, false},
-                   {"bateria", Command::Battery, true},
-                   {"radios", Command::Radios, false},
-                   {"test", Command::Test, false},
-                   {"teste", Command::Test, true},
-                   {"dm on", Command::DirectOn, false},
-                   {"dm off", Command::DirectOff, false},
-                   {"privado on", Command::DirectOn, true},
-                   {"privado off", Command::DirectOff, true}};
+        Language language;
+    } choices[] = {{"reset", Command::Reset, BOTH},
+                   {"on", Command::On, BOTH},
+                   {"off", Command::Off, BOTH},
+                   {"local", Command::Local, BOTH},
+                   {"lora", Command::Lora, BOTH},
+                   {"help", Command::Help, EN},
+                   {"ajuda", Command::Help, PT},
+                   {"link on", Command::LinkOn, BOTH},
+                   {"link off", Command::LinkOff, BOTH},
+                   {"economy on", Command::EconomyOn, EN},
+                   {"economy off", Command::EconomyOff, EN},
+                   {"guide", Command::Guide, EN},
+                   {"guia", Command::GuidePt, PT},
+                   {"who", Command::Who, EN},
+                   {"quem", Command::WhoPt, PT},
+                   {"prefix on", Command::PrefixOn, EN},
+                   {"prefix off", Command::PrefixOff, EN},
+                   {"battery", Command::Battery, EN},
+                   {"bateria", Command::Battery, PT},
+                   {"radios", Command::Radios, BOTH},
+                   {"test", Command::Test, EN},
+                   {"teste", Command::Test, PT},
+                   {"dm on", Command::DirectOn, BOTH},
+                   {"dm off", Command::DirectOff, BOTH},
+                   {"privado on", Command::DirectOn, PT},
+                   {"privado off", Command::DirectOff, PT}};
     for (const auto &choice : choices)
         if (!std::strcmp(word, choice.word)) {
             out.command = choice.command;
@@ -196,7 +198,8 @@ bool parseBridgeCommand(Bytes text, BridgeRequest &out)
             out.portuguese = choice.command == Command::Guide || choice.command == Command::Who ? false
                              : choice.command == Command::GuidePt || choice.command == Command::WhoPt
                                  ? true
-                                 : ponte || choice.portuguese;
+                                 : ponte || choice.language == PT;
+            out.neutral = choice.language == BOTH;
             return true;
         }
     return false;

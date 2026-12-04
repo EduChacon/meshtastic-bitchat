@@ -573,56 +573,59 @@ void BitchatBridgeModule::closeNativeWindow()
     advertisingChanged = true;
 }
 
-const char *BitchatBridgeModule::status() const
+const char *BitchatBridgeModule::status(bool portuguese) const
 {
+    const auto say = [portuguese](const char *english, const char *ptText) { return portuguese ? ptText : english; };
     if (nimbleBluetooth && nimbleBluetooth->startupFailed)
-        return "Bluetooth error";
+        return say("Bluetooth error", "Erro no Bluetooth");
     if (!storageReady)
-        return "Storage error";
+        return say("Storage error", "Erro de memória");
     if (resourceError)
-        return "Low memory: bridge OFF";
+        return say("Low memory: bridge OFF", "Pouca memória: ponte desligada");
     if (!settings.enabled)
-        return "Bridge is off";
+        return say("Bridge is off", "Ponte desligada");
     if (!config.bluetooth.enabled)
-        return "Bluetooth is off";
+        return say("Bluetooth is off", "Bluetooth desligado");
     if (config.power.is_power_saving)
-        return "Power saving is on";
+        return say("Power saving is on", "Economia de energia ligada");
     if (!identityReady)
-        return "Starting...";
+        return say("Starting...", "Iniciando...");
     if (!utc())
-        return "Clock not set";
+        return say("Clock not set", "Relógio sem hora");
     if (nativeWindow)
-        return "Meshtastic app: 5 min";
+        return say("Meshtastic app: 5 min", "App Meshtastic: 5 min");
     if ((settings.textChannel != 255 && !textReady) || (settings.tunnelChannel != 255 && !tunnelReady))
-        return "LoRa channel changed";
+        return say("LoRa channel changed", "Canal LoRa mudou");
     if (settings.textChannel == 255 && !settings.reserved[2] && defaultChannelUnavailable)
-        return "No LoRa channel";
+        return say("No LoRa channel", "Sem canal LoRa");
     if (textConflict)
-        return "Standby: other bridge";
+        return say("Standby: other bridge", "Em espera: outra ponte");
     if (textReady && textGuard()) {
         // A countdown, so the wait is visibly moving.
         const uint32_t left = (GUARD_MS - uint32_t(millis() - textGuardAt) + 999) / 1000;
-        snprintf(guardText, sizeof(guardText), "Starting LoRa: %lu s", static_cast<unsigned long>(left));
+        snprintf(guardText, sizeof(guardText), say("Starting LoRa: %lu s", "Iniciando LoRa: %lu s"),
+                 static_cast<unsigned long>(left));
         return guardText;
     }
-    return textReady ? "Ready: Bitchat + LoRa" : "Ready: Bitchat only";
+    return textReady ? say("Ready: Bitchat + LoRa", "Pronta: Bitchat + LoRa") : say("Ready: Bitchat only", "Pronta: só Bitchat");
 }
 
 // What the operator can do about the current status; empty when nothing is needed.
-const char *BitchatBridgeModule::hint() const
+const char *BitchatBridgeModule::hint(bool portuguese) const
 {
+    const auto say = [portuguese](const char *english, const char *ptText) { return portuguese ? ptText : english; };
     if ((nimbleBluetooth && nimbleBluetooth->startupFailed) || !storageReady || resourceError)
-        return "Restart the radio";
+        return say("Restart the radio", "Reinicie o rádio");
     if (!settings.enabled)
         return "Menu: System > Bitchat";
     if (!config.bluetooth.enabled || config.power.is_power_saving)
-        return "Fix in Meshtastic app";
+        return say("Fix in Meshtastic app", "Corrija no app Meshtastic");
     if (identityReady && !utc())
-        return "Open Bitchat nearby";
+        return say("Open Bitchat nearby", "Abra o Bitchat perto do rádio");
     if ((settings.textChannel != 255 && !textReady) || (settings.tunnelChannel != 255 && !tunnelReady))
-        return "Choose it again in menu";
+        return say("Choose it again in menu", "Escolha de novo no menu");
     if (settings.textChannel == 255 && !settings.reserved[2] && defaultChannelUnavailable)
-        return "Free a channel in app";
+        return say("Free a channel in app", "Libere um canal no app");
     return "";
 }
 
@@ -679,11 +682,23 @@ void BitchatBridgeModule::answerApp()
 {
     const Command command = appCommand;
     appCommand = Command::None;
+    // !ponte, or a Portuguese word, answers in Portuguese.
+    const bool portuguese = appPortuguese;
+    const auto say = [portuguese](const char *english, const char *ptText) { return portuguese ? ptText : english; };
     char text[LORA_TEXT_LIMIT + 1];
     if (command == Command::Reset) {
         restartLinks();
-        replyToApp("[bridge] Bluetooth restarts in 3 s. Then open Bitchat near the "
-                   "radio and wait 1 min.");
+        replyToApp(say("[bridge] Bluetooth restarts in 3 s. Then open Bitchat near the radio and wait 1 min.",
+                       "[bridge] O Bluetooth reinicia em 3 s. Depois abra o Bitchat perto do rádio e espere 1 min."));
+        return;
+    }
+    if (command == Command::Help && portuguese) {
+        replyToApp("[bridge] !ponte mostra o estado. !ponte on, off, local (só Bluetooth), lora (LoRa neste canal), "
+                   "link on, link off, economy on, economy off, reset, quem, guia. Em inglês: !bridge help.");
+        replyToApp("[bridge] Também: prefix on, prefix off (só o texto que começa com !lora vai ao LoRa), recado <texto>, "
+                   "recado apagar, bateria, radios, sos <texto>, teste.");
+        replyToApp("[bridge] privado on, privado off (!bridge dm on/off): chat privado do Bitchat com a ponte, @nome texto "
+                   "a um nó favorito e a resposta dele de volta.");
         return;
     }
     if (command == Command::Help) {
@@ -708,7 +723,6 @@ void BitchatBridgeModule::answerApp()
         replyToApp(text);
         return;
     }
-    const bool portuguese = appPortuguese;
     const size_t head = strlen(REPLY_PREFIX);
     char *body = text + head;
     const size_t room = sizeof(text) - head;
@@ -773,7 +787,11 @@ void BitchatBridgeModule::answerApp()
         // The screen menu's "Battery saver", for radios without a screen.
         const bool value = command == Command::EconomyOn;
         if (!setEconomy(value))
-            replyToApp("[bridge] Not changed: Storage error");
+            replyToApp(say("[bridge] Not changed: Storage error", "[bridge] Não mudou: erro de memória."));
+        else if (portuguese)
+            replyToApp(value ? "[bridge] Economia de bateria ligada: o Bluetooth anuncia uma vez por segundo e menos "
+                               "mensagens vão ao LoRa. Os apps podem demorar mais para achar o rádio."
+                             : "[bridge] Economia de bateria desligada.");
         else
             replyToApp(value ? "[bridge] Battery saver on: Bluetooth announces once a second and fewer messages go to "
                                "LoRa. Apps may take longer to find the radio."
@@ -783,8 +801,8 @@ void BitchatBridgeModule::answerApp()
     if (command == Command::DirectOn || command == Command::DirectOff) {
         const bool value = command == Command::DirectOn;
         if (!setDirectMessages(value))
-            replyToApp(appPortuguese ? "[bridge] Não mudou: erro de memória." : "[bridge] Not changed: Storage error");
-        else if (appPortuguese)
+            replyToApp(say("[bridge] Not changed: Storage error", "[bridge] Não mudou: erro de memória."));
+        else if (portuguese)
             replyToApp(value ? "[bridge] Mensagens privadas pelo LoRa ligadas: no chat privado com a ponte, @nome texto "
                                "vai a esse nó favorito do rádio; a resposta volta ao telefone se o nó usar Responder ou "
                                "@apelido."
@@ -799,7 +817,10 @@ void BitchatBridgeModule::answerApp()
     if (command == Command::LinkOn || command == Command::LinkOff) {
         const bool value = command == Command::LinkOn;
         if (!setLink(value))
-            replyToApp("[bridge] Not changed: Storage error");
+            replyToApp(say("[bridge] Not changed: Storage error", "[bridge] Não mudou: erro de memória."));
+        else if (portuguese)
+            replyToApp(value ? "[bridge] Link ligado: o texto que uma ponte MeshCore traz ao Bitchat também vai a este canal."
+                             : "[bridge] Link desligado: o texto das pontes MeshCore fica no Bitchat.");
         else
             replyToApp(value ? "[bridge] Link on: text a MeshCore bridge brings to Bitchat also goes to this channel."
                              : "[bridge] Link off: text from MeshCore bridges stays in Bitchat.");
@@ -811,24 +832,27 @@ void BitchatBridgeModule::answerApp()
         const char *result = "";
         if (command == Command::Off) {
             done = setEnabled(false);
-            result = "Bridge turned off. Send !bridge on to turn it back on.";
+            result = say("Bridge turned off. Send !bridge on to turn it back on.",
+                         "Ponte desligada. Envie !ponte on para ligar de novo.");
         } else if (command == Command::On) {
             done = setEnabled(true);
-            result = "Bridge turned on. Send !bridge to see its state.";
+            result = say("Bridge turned on. Send !bridge to see its state.", "Ponte ligada. Envie !ponte para ver o estado.");
         } else if (command == Command::Local) {
             done = startBasicMode();
-            result = "Bitchat only: phones are relayed by Bluetooth, nothing goes to LoRa.";
+            result = say("Bitchat only: phones are relayed by Bluetooth, nothing goes to LoRa.",
+                         "Só Bitchat: os telefones passam mensagens pelo Bluetooth, nada vai ao LoRa.");
         } else if (!eligibleChannel(appChannel)) {
-            replyToApp("[bridge] Not changed: send !bridge lora in a secondary channel that has a name and its own key.");
+            replyToApp(say("[bridge] Not changed: send !bridge lora in a secondary channel that has a name and its own key.",
+                           "[bridge] Não mudou: envie !ponte lora num canal secundário que tenha nome e chave própria."));
             return;
         } else {
             done = startBasicMode(appChannel);
-            result = "Bitchat + LoRa on this channel.";
+            result = say("Bitchat + LoRa on this channel.", "Bitchat + LoRa neste canal.");
         }
         if (done)
             snprintf(text, sizeof(text), "[bridge] %s", result);
         else
-            snprintf(text, sizeof(text), "[bridge] Not changed: %s", status());
+            snprintf(text, sizeof(text), say("[bridge] Not changed: %s", "[bridge] Não mudou: %s"), status(portuguese));
         replyToApp(text);
         return;
     }
@@ -839,47 +863,61 @@ void BitchatBridgeModule::answerApp()
     displayCount(submittedRadio, tx);
     displayCount(importedRadio, rx);
     displayCount(drops(), missed);
-    snprintf(text, sizeof(text),
-             "[bridge] %s\nBluetooth %u, Bitchat %u, people %u\nLoRa %.11s out "
-             "%s in %s lost %s\nSaver %s, kept %u\n%.84s",
-             status(), unsigned(bleConnections()), phones, people, textReady ? channels.getName(settings.textChannel) : "off", tx,
-             rx, missed, settings.economy ? "on" : "off", unsigned(kept() % 100), detail);
+    const char *channel = textReady ? channels.getName(settings.textChannel) : say("off", "desligado");
+    if (portuguese)
+        snprintf(text, sizeof(text),
+                 "[bridge] %s\nBluetooth %u, Bitchat %u, pessoas %u\nLoRa %.11s saíram %s entraram %s perdidas %s\n"
+                 "Economia %s, guardadas %u\n%.84s",
+                 status(true), unsigned(bleConnections()), phones, people, channel, tx, rx, missed,
+                 settings.economy ? "ligada" : "desligada", unsigned(kept() % 100), detail);
+    else
+        snprintf(text, sizeof(text),
+                 "[bridge] %s\nBluetooth %u, Bitchat %u, people %u\nLoRa %.11s out "
+                 "%s in %s lost %s\nSaver %s, kept %u\n%.84s",
+                 status(), unsigned(bleConnections()), phones, people, channel, tx, rx, missed, settings.economy ? "on" : "off",
+                 unsigned(kept() % 100), detail);
     replyToApp(text);
     const int prefix = snprintf(text, sizeof(text), "%s", REPLY_PREFIX);
     bleDescribe(text + prefix, sizeof(text) - prefix);
     replyToApp(text);
     if (!settings.enabled && storageReady && !resourceError)
-        snprintf(text, sizeof(text), "[bridge] To turn it on, send: !bridge on");
+        snprintf(text, sizeof(text), "%s",
+                 say("[bridge] To turn it on, send: !bridge on", "[bridge] Para ligar, envie: !ponte on"));
     else if (hint()[0])
-        snprintf(text, sizeof(text), "[bridge] %s", hint());
+        snprintf(text, sizeof(text), "[bridge] %s", hint(portuguese));
     else if (!wasActive)
-        snprintf(text, sizeof(text), "[bridge] The bridge is not running: %s", status());
+        snprintf(text, sizeof(text), say("[bridge] The bridge is not running: %s", "[bridge] A ponte não está funcionando: %s"),
+                 status(portuguese));
     else if (!phones)
-        snprintf(text, sizeof(text),
-                 "[bridge] No Bitchat app has talked to this radio. Open Bitchat "
-                 "nearby and wait 1 min. If it stays at 0, "
-                 "close this app and try again, or send: !bridge reset");
+        snprintf(text, sizeof(text), "%s",
+                 say("[bridge] No Bitchat app has talked to this radio. Open Bitchat nearby and wait 1 min. If it stays at "
+                     "0, close this app and try again, or send: !bridge reset",
+                     "[bridge] Nenhum app Bitchat falou com este rádio. Abra o Bitchat perto do rádio e espere 1 min. Se "
+                     "continuar em 0, feche este app e tente de novo, ou envie: !ponte reset"));
     else if (!people)
-        snprintf(text, sizeof(text),
-                 "[bridge] Bitchat is talking but nobody was accepted: see old, "
-                 "sig and fmt above.");
+        snprintf(text, sizeof(text), "%s",
+                 say("[bridge] Bitchat is talking but nobody was accepted: see old, sig and fmt above.",
+                     "[bridge] O Bitchat está falando, mas ninguém foi aceito: veja old, sig e fmt acima."));
     else
-        snprintf(text, sizeof(text),
-                 "[bridge] Bitchat link OK. Send !bridge in Bitchat #mesh to test "
-                 "the way back.");
+        snprintf(text, sizeof(text), "%s",
+                 say("[bridge] Bitchat link OK. Send !bridge in Bitchat #mesh to test the way back.",
+                     "[bridge] Ligação com o Bitchat OK. Envie !ponte no #mesh do Bitchat para testar a volta."));
     replyToApp(text);
 }
 
 // Self-test asked from Bitchat: seeing this answer proves both directions of
 // the Bluetooth link.
-void BitchatBridgeModule::answerBitchat()
+void BitchatBridgeModule::answerBitchat(bool portuguese)
 {
     char text[BITCHAT_TEXT_LIMIT + 1], tx[8], rx[8], missed[8];
     displayCount(submittedRadio, tx);
     displayCount(importedRadio, rx);
     displayCount(drops(), missed);
-    const int size = snprintf(text, sizeof(text), "%s%s. Phones %u, people %u. LoRa out %s, in %s, lost %s", REPLY_PREFIX,
-                              status(), unsigned(blePhones()), unsigned(runtime->peers->size()), tx, rx, missed);
+    const int size =
+        snprintf(text, sizeof(text),
+                 portuguese ? "%s%s. Telefones %u, pessoas %u. LoRa saíram %s, entraram %s, perdidas %s"
+                            : "%s%s. Phones %u, people %u. LoRa out %s, in %s, lost %s",
+                 REPLY_PREFIX, status(portuguese), unsigned(blePhones()), unsigned(runtime->peers->size()), tx, rx, missed);
     if (privateReply) {
         replyPrivately(text, std::min<size_t>(size, BITCHAT_TEXT_LIMIT));
         return;
@@ -1038,7 +1076,7 @@ void BitchatBridgeModule::answerAsked(const BridgeRequest &asked, const Peer &pe
         }
         break;
     default:
-        answerBitchat();
+        answerBitchat(portuguese);
         return;
     }
     tellBitchat(text, size);

@@ -24,6 +24,8 @@ constexpr size_t CONVERSATIONS = 8;
 struct PrivateSession {
     PeerId peer{};
     bool used = false, ready = false, handshaking = false;
+    // The language the phone last wrote a command word in: words the same in both (sos, radios) answer in it.
+    bool portuguese = false;
     uint8_t failures = 0;
     // The link the phone talks to the bridge on directly, if any: answers go only there. Set only by a frame that
     // authenticated (a message that opened, a handshake that completed).

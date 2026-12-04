@@ -73,6 +73,9 @@ enum class Command : uint8_t {
 struct BridgeRequest {
     Command command = Command::None;
     bool portuguese = false;
+    // The word is the same in both languages (sos, radios, on, off, ...): where the bridge knows which language the
+    // person used before (a private chat), the answer keeps to it.
+    bool neutral = false;
     Bytes argument{};
 };
 constexpr size_t COMMAND_TEXT_LIMIT = 200;

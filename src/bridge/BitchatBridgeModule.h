@@ -41,9 +41,10 @@ class BitchatBridgeModule : public MeshModule, private concurrency::OSThread
     bool eligibleChannel(uint8_t index) const;
     void openNativeWindow();
     void closeNativeWindow();
-    const char *status() const;
+    // Portuguese for the answers to !ponte; the screen and menu show English.
+    const char *status(bool portuguese = false) const;
     mutable char guardText[32]{};
-    const char *hint() const;
+    const char *hint(bool portuguese = false) const;
     void diagnostics(char *out, size_t size) const;
     void restartLinks() { restart = 1; }
     uint32_t drops() const;
@@ -250,7 +251,7 @@ class BitchatBridgeModule : public MeshModule, private concurrency::OSThread
     int8_t directSetting = -1;
     int8_t readDirectSetting();
     void answerApp();
-    void answerBitchat();
+    void answerBitchat(bool portuguese);
     void guideBitchat(bool portuguese);
     bitchat::GuideMode guideMode() const;
     void replyToApp(const char *text);

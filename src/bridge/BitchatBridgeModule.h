@@ -288,7 +288,8 @@ class BitchatBridgeModule : public MeshModule, private concurrency::OSThread
     bool queueText(bitchat::Bytes label, bitchat::Bytes body);
     bool sign(uint8_t type, bitchat::Bytes payload, uint8_t ttl);
     // The name a phone goes by on LoRa: its nickname, told apart by the start of its ID when shared.
-    size_t peerLabel(const bitchat::Peer &peer, char *out, size_t capacity) const;
+    // `marked`: whether the label got the start of the peer ID.
+    size_t peerLabel(const bitchat::Peer &peer, char *out, size_t capacity, bool *marked = nullptr) const;
     // `direct`: the phone is connected to this radio, not relayed by others.
     void answerAsked(const bitchat::BridgeRequest &asked, const bitchat::Peer &peer, bool direct, uint32_t now);
     bool ensureRuntime();

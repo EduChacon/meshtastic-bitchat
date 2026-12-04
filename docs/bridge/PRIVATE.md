@@ -67,7 +67,9 @@ b) **Recusas,** sem nada no ar, em português e em inglês:
    - rádio em modo radioamador (nada vai cifrado nesse modo);
    - LoRa ocupado ou sem folga de tempo de ar;
    - limite: duas mensagens de cada telefone e depois uma a cada 20 s; para todos os telefones juntos,
-     cinco e depois uma a cada 3 minutos.
+     cinco e depois uma a cada 3 minutos;
+   - oito conversas em curso (ver abaixo) e o telefone com menos de quatro delas
+     (`Aguarde: conversas pelo LoRa demais em aberto.`).
 
 c) **A resposta volta ao telefone** só quando vem de um favorito, cifrada para este rádio (PKI), e não é
 uma reação ("tapback"). Vai à conversa privada como `[MT nome] texto` (`nome#xxxx` quando dois nós têm
@@ -80,9 +82,12 @@ o mesmo nome) em dois casos:
      últimos 30 minutos, mesmo que o de apelido mais longo também tenha escrito: aí a mensagem não vai a
      nenhum pelo apelido, para que um telefone chamado `bia oi` não leia a resposta feita para `bia`
      (valem a forma com o começo do ID e a resposta do caso abaixo, a uma mensagem de um telefone cujo
-     apelido cabe no texto). A ponte compara só os telefones da tabela dela: quem escreveu a um nó guarda
-     o lugar na tabela enquanto durar essa conversa (30 minutos), mesmo calado, e ninguém o empurra para
-     fora nesse tempo; depois disso, outro telefone com o mesmo apelido pode tomar o lugar;
+     apelido cabe no texto). A ponte compara só os telefones da tabela dela: quem escreveu a um nó guarda,
+     enquanto durar essa conversa (30 minutos), o lugar na tabela, mesmo calado, e o próprio ID, que
+     nenhum aparelho anuncia com outra chave nesse tempo. A ponte guarda até oito conversas, e uma em
+     curso não cede o lugar à de outro telefone: com as oito em curso, a nova espera, salvo quando o
+     próprio telefone já tem quatro, e aí cede a mais antiga dele. Depois dos 30 minutos, outro
+     telefone com o mesmo apelido pode tomar o lugar;
    - sem `@`, responde (`Responder` no aplicativo Meshtastic, que leva o número da mensagem
      respondida) a uma das duas últimas mensagens que o telefone mandou àquele nó, nos últimos 30
      minutos. Cada telefone tem a sua conversa com o nó: a resposta a uma mensagem de quem escreveu

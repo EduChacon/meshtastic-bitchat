@@ -133,8 +133,11 @@ struct Peer {
     // tunnel); 0 never.
     uint32_t localAt = 0;
     // When it last announced itself directly, on its own Bluetooth link to this radio (TTL 7); 0 never. Only this
-    // keeps its keys and its place: a relayed announce can come from anyone.
+    // keeps its place before relayed ones: a relayed announce can come from anyone.
     uint32_t directAt = 0;
+    // The same time, kept when it gives its place on the link number away (see PeerTable::announce): until
+    // DIRECT_MS from it, its keys are its own.
+    uint32_t heldAt = 0;
     // The Bluetooth link it last announced itself on directly.
     uint16_t link = 0xffff;
     // It wrote to a LoRa node through this bridge lately (a conversation holds it): its place is not given to

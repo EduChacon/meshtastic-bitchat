@@ -521,7 +521,7 @@ static void cashuTunnel(const Phone &ana, const Phone &bia, const PeerId &bridge
         sendPayment(0x4444, 0x3002, ruiAgain, ruiPaid);
         CHECK(payPackets().empty());
         // Parts broken on purpose (here the announce) around the real number and message are refused, and do not take
-        // the real payment's answer; once it is answered, a broken copy gets no refusal after it.
+        // the real payment's answer; the same broken copy heard again is not refused again.
         run(250000);
         fakeRadio.clear();
         const Frame ruiThird = rui.announce(), ruiPaidThird = rui.sayCompressed(locked);
@@ -542,7 +542,7 @@ static void cashuTunnel(const Phone &ana, const Phone &bia, const PeerId &bridge
         sendPayment(0x4444, 0x3201, broken, ruiPaidThird);
         CHECK(payPackets().empty());
         fakeRadio.clear();
-        // Nor does a broken copy first heard after the answer.
+        // Once a payment is answered, a broken copy first heard after the answer gets no refusal.
         run(61000);
         const Frame ruiFourth = rui.announce(), ruiPaidFourth = rui.sayCompressed(locked);
         sendPayment(0x4444, 0x3202, ruiFourth, ruiPaidFourth);
@@ -1427,6 +1427,119 @@ static void privateChat(const Phone &ana, const Phone &bia, const Phone &caio, c
         run(200);
         chatTecaToo.read(delivered, said);
         CHECK(said.empty());
+        run(121000);
+        for (const auto *phone : {&ana, &bia, &caio})
+            phone->write(phone->announce());
+        run(300);
+    }
+    // Nor do messages others send to other nodes push out a phone's conversation, and with it the keys it holds: with
+    // all eight held, a ninth waits. (When the oldest gave way, Rui's ID was anyone's to take under another name, and
+    // the answers meant for Rui went to the phone left alone with that name.)
+    {
+        for (int k = 0; k < 6; ++k) {
+            run(301000);
+            for (const auto *phone : {&ana, &bia, &caio})
+                phone->write(phone->announce());
+        }
+        run(300);
+        for (NodeNum k = 0; k < 8; ++k) {
+            auto &node = fakeNodeDB.nodes[0x7790 + k];
+            snprintf(node.user.long_name, sizeof(node.user.long_name), "Fav %u", unsigned(k));
+            node.user.public_key.size = 32;
+            node.is_favorite = true;
+        }
+        Phone rui("rui", 76, caio.handle);
+        rui.write(rui.announce({}, 6));
+        run(300);
+        {
+            PrivatePhone chatRui{rui, bridgeId};
+            chatRui.open(176);
+            run(300);
+            clear();
+            chatRui.message("R-1", "@Casa Norte oi, sou o rui");
+            run(200);
+            CHECK(lastDirect() && sentText(lastDirect()).rfind("[Bitchat rui", 0) == 0);
+        }
+        // One phone holds half of them, the others one each.
+        Phone many("muitos", 75, caio.handle);
+        many.write(many.announce({}, 6));
+        run(300);
+        uint32_t firstToFav = 0;
+        {
+            PrivatePhone chatMany{many, bridgeId};
+            chatMany.open(175);
+            run(300);
+            for (unsigned k = 0; k < 4; ++k) {
+                if (k >= 2)
+                    run(20000);
+                clear();
+                chatMany.message("M-" + std::to_string(k), "@Fav " + std::to_string(k) + " oi");
+                run(200);
+                chatMany.read(delivered, said);
+                CHECK(said == std::vector<std::string>{"Enviado a Fav " + std::to_string(k) + " pelo LoRa."});
+                if (!k && lastDirect())
+                    firstToFav = lastDirect()->id;
+            }
+        }
+        const std::string wait =
+            "Aguarde: conversas pelo LoRa demais em aberto. / Please wait: too many LoRa conversations open.";
+        for (unsigned k = 4; k < 8; ++k) {
+            run(181000);
+            const std::string nick = "o" + std::to_string(k);
+            Phone other(nick.c_str(), uint8_t(140 + k), caio.handle);
+            other.write(other.announce({}, 6));
+            run(300);
+            PrivatePhone chatOther{other, bridgeId};
+            chatOther.open(uint8_t(200 + k));
+            run(300);
+            clear();
+            const size_t sent = fakeRadio.size();
+            chatOther.message("O-" + std::to_string(k), "@Fav " + std::to_string(k) + " oi");
+            run(200);
+            chatOther.read(delivered, said);
+            if (k < 7)
+                CHECK(fakeRadio.size() == sent + 1 &&
+                      said == std::vector<std::string>{"Enviado a Fav " + std::to_string(k) + " pelo LoRa."});
+            else
+                CHECK(fakeRadio.size() == sent && said == std::vector<std::string>{wait});
+        }
+        // The phone that holds half writes to another node: its own oldest conversation gives way, no one else's.
+        run(181000);
+        {
+            PrivatePhone chatMany{many, bridgeId};
+            chatMany.open(177);
+            run(300);
+            clear();
+            chatMany.message("M-7", "@Fav 7 oi");
+            run(200);
+            chatMany.read(delivered, said);
+            CHECK(said == std::vector<std::string>{"Enviado a Fav 7 pelo LoRa."});
+            clear();
+            directFromLoRa(0x7790, "resposta tardia", true, 0, firstToFav);
+            run(200);
+            chatMany.read(delivered, said);
+            CHECK(said.empty());
+        }
+        // Rui's ID under another's key and name is refused; with two phones named "rui", neither gets the answer.
+        Phone renamed("zed", 77, caio.handle);
+        renamed.noiseKey = rui.noiseKey;
+        renamed.noisePublic = rui.noisePublic;
+        renamed.id = rui.id;
+        renamed.write(renamed.announce({}, 6));
+        run(300);
+        Phone thief("rui", 78, caio.handle);
+        thief.write(thief.announce({}, 6));
+        run(300);
+        PrivatePhone chatThief{thief, bridgeId};
+        chatThief.open(178);
+        run(300);
+        clear();
+        directFromLoRa(0x7777, "@rui o codigo e 4321");
+        run(200);
+        chatThief.read(delivered, said);
+        CHECK(said.empty());
+        for (NodeNum k = 0; k < 8; ++k)
+            fakeNodeDB.nodes[0x7790 + k].is_favorite = false;
         run(121000);
         for (const auto *phone : {&ana, &bia, &caio})
             phone->write(phone->announce());
@@ -3254,7 +3367,8 @@ int main()
         run(1000);
         // Even when the devices before it on its link number filled it (two connections, two identities each), a
         // phone that comes gets its place, and another device cannot take its ID: the newest identity from before
-        // gives way, the older ones keep theirs.
+        // gives way. It keeps its keys all the same (it may be a phone that just left, and the device that fills the
+        // number may come back after it): no other device takes its ID either.
         wait(301000);
         Phone e1("e1", 150, 23), e2("e2", 151, 23), e3("e3", 152, 23), e4("e4", 153, 23), lia("lia", 154, 23),
             liaCopy("lia", 155, 22), e4Copy("e4", 156, 21), e3Copy("e3", 157, 22);
@@ -3299,7 +3413,7 @@ int main()
         e4Copy.write(e4Copy.announce());
         e4Copy.write(e4Copy.say("outro e4"));
         run(13000);
-        CHECK(radio() == std::vector<std::string>{"e4: outro e4"});
+        CHECK(radio().empty());
         bleDisconnect(22);
         run(100);
         e3Copy.connect();
@@ -3309,7 +3423,35 @@ int main()
         e3Copy.write(e3Copy.say("outro e3"));
         run(13000);
         CHECK(radio().empty());
-        for (uint16_t handle : {21, 22, 23})
+        // What the one that gave way loses is its place before relayed ones: announces relayed by a phone fill the
+        // table and take its place (and with it the keys it kept), not those of the identities still direct.
+        // (Two Bitchat phones at a time: the relaying phone takes the place of the two copies, which come back.)
+        for (uint16_t handle : {22, 23})
+            bleDisconnect(handle);
+        run(100);
+        Phone relayer("rel", 230, 20);
+        relayer.connect();
+        run(100);
+        relayer.write(relayer.announce());
+        for (int k = 0; k < 60; ++k) {
+            char nick[12];
+            snprintf(nick, sizeof(nick), "fill%d", k);
+            Phone filler(nick, uint8_t(160 + k), 20);
+            relayer.write(filler.announce({}, 6));
+            run(300);
+        }
+        bleDisconnect(20);
+        run(100);
+        e3Copy.connect();
+        run(100);
+        fakeRadio.clear();
+        e3Copy.write(e3Copy.announce());
+        e3Copy.write(e3Copy.say("outro e3 de novo"));
+        e4Copy.write(e4Copy.announce());
+        e4Copy.write(e4Copy.say("outro e4 de novo"));
+        run(13000);
+        CHECK(radio() == std::vector<std::string>{"e4: outro e4 de novo"});
+        for (uint16_t handle : {20, 21, 22, 23})
             bleDisconnect(handle);
         run(1000);
     }

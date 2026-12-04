@@ -58,12 +58,13 @@ Result PeerTable::announce(Crypto &crypto, Bytes frame, uint64_t nowUtc, uint32_
     // heard here directly in the last minutes keeps its keys against every other announce, over any link (a link
     // number is reused once a phone leaves), LoRa or relays: no one takes the place, and the name, of a phone that
     // is here. Once that phone has been silent for those minutes, the place goes to the latest valid announce, so
-    // a device that took an ID first does not lock the real phone out for longer than it stays. (Private chats
-    // stay safe either way: they prove the noise key itself.)
+    // a device that took an ID first does not lock the real phone out for longer than it stays. A phone that wrote
+    // to a LoRa node lately (Peer::wrote) keeps its keys too: its name is what tells the answers meant for it.
+    // (Private chats stay safe either way: they prove the noise key itself.)
     const auto direct = [now](const Peer &entry) { return entry.directAt && now - entry.directAt < DIRECT_MS; };
     if (existing && (existing->announcement.signingKey != announcement.signingKey ||
                      existing->announcement.noiseKey != announcement.noiseKey)) {
-        if (direct(*existing))
+        if ((existing->heldAt && now - existing->heldAt < DIRECT_MS) || existing->wrote)
             return Result::Unauthenticated;
         *existing = {};
     }
@@ -104,8 +105,9 @@ Result PeerTable::announce(Crypto &crypto, Bytes frame, uint64_t nowUtc, uint32_
     // identities of the device that held it before must not keep the next phone out. A device may also connect
     // again and again, with new identities each time and its old ones (an old one counts as a new one on the new
     // connection): a link number holds at most LINK_RECENT within DIRECT_MS. When it holds them all, the newest
-    // from a connection before this one gives way: a phone that comes is never kept out, and a device that comes
-    // back again and again gives up its own places before those of the phones that left earlier.
+    // from a connection before this one gives way: a phone that comes is never kept out. The one that gives way
+    // keeps its keys for the rest of those minutes (heldAt), and only loses its place before relayed ones: a device
+    // that comes back again and again cannot strip a phone that just left of its ID.
     if (link != 0xffff && !announcement.gateway) {
         size_t current = 0, recent = 0;
         Peer *before = nullptr;
@@ -123,7 +125,7 @@ Result PeerTable::announce(Crypto &crypto, Bytes frame, uint64_t nowUtc, uint32_
             --recent;
         }
         if (current < LINK_IDENTITIES && recent < LINK_RECENT) {
-            existing->directAt = now ? now : 1;
+            existing->directAt = existing->heldAt = now ? now : 1;
             existing->link = link;
         }
     }

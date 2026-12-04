@@ -102,6 +102,20 @@ int main()
     CHECK(prefs.getBytes("link", &byte, 1) == 1 && byte == 2);
     CHECK(prefs.getBytes("identity", text, sizeof(text)) == 3);
 
+    // The hourly clock mark reaches the flash once a day; a lower one (a wrong time corrected) at once, and it is
+    // the one read after a restart.
+    {
+        const uint64_t ahead = 4000000000ULL, later = 4000003600ULL, back = 3900000000ULL;
+        uint64_t read = 0;
+        CHECK(prefs.putBytes("clock", &ahead, sizeof(ahead)) == sizeof(ahead));
+        const int before = FSCom.writes;
+        CHECK(prefs.putBytes("clock", &later, sizeof(later)) == sizeof(later) && FSCom.writes == before);
+        CHECK(prefs.putBytes("clock", &back, sizeof(back)) == sizeof(back) && FSCom.writes == before + 1);
+        restart();
+        prefs.begin("bitchat", false);
+        CHECK(prefs.getBytes("clock", &read, sizeof(read)) == sizeof(read) && read == back);
+    }
+
     // A note change rewrites only the options file; the journal is accepted and not kept.
     const int writes = FSCom.writes;
     CHECK(prefs.putBytes("note", "outra", 5) == 5 && FSCom.writes == writes + 1);

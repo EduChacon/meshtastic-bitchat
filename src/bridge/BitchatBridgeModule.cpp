@@ -657,9 +657,12 @@ void BitchatBridgeModule::closeWindows(uint32_t now)
     // A phone heard on its own link keeps its keys for some minutes, and then not again 49.7 days on.
     if (runtime->peers)
         for (size_t i = 0; i < PeerTable::CAPACITY; ++i)
-            if (Peer *peer = runtime->peers->slot(i))
+            if (Peer *peer = runtime->peers->slot(i)) {
                 if (peer->directAt && !Throttle::isWithinTimespanMsAt(peer->directAt, PeerTable::DIRECT_MS, now))
                     peer->directAt = 0;
+                if (peer->heldAt && !Throttle::isWithinTimespanMsAt(peer->heldAt, PeerTable::DIRECT_MS, now))
+                    peer->heldAt = 0;
+            }
     keepWriters(now);
 }
 
@@ -1071,14 +1074,17 @@ void BitchatBridgeModule::tellBitchat(const char *text, size_t size, bool keep)
     originate(2, {reinterpret_cast<const uint8_t *>(line), length}, keep);
 }
 
-size_t BitchatBridgeModule::peerLabel(const Peer &peer, char *out, size_t capacity) const
+size_t BitchatBridgeModule::peerLabel(const Peer &peer, char *out, size_t capacity, bool *marked) const
 {
     size_t size = cleanLabel({reinterpret_cast<const uint8_t *>(peer.announcement.nickname.data()),
                               strnlen(peer.announcement.nickname.data(), peer.announcement.nickname.size())},
                              out, std::min(capacity, LABEL_LIMIT - 4));
     // Same rule as the Bitchat app: equal nicknames are told apart by the start of the peer ID.
-    if (!size || runtime->peers->nicknameShared(peer))
+    const bool mark = !size || runtime->peers->nicknameShared(peer);
+    if (mark)
         size += snprintf(out + size, 6, "#%02x%02x", peer.id[0], peer.id[1]);
+    if (marked)
+        *marked = mark;
     return size;
 }
 

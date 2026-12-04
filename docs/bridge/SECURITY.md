@@ -39,8 +39,9 @@ própria, telemetria externa da ponte ou execução de comandos recebidos por me
   na partida. A hora que vem de outros nós da malha e a dos telefones Bitchat não contam. A ponte
   grava a marca com a primeira hora confiável depois de ligar e depois a cada hora; uma hora
   confiável menor que a marca a substitui logo, sem esperar a próxima gravação (a que continua
-  recuando é gravada no máximo a cada dez minutos, e também antes de um reinício ou do sono
-  profundo). A marca vai no máximo até dez anos depois da compilação.
+  recuando é gravada no máximo a cada dez minutos, e também antes do sono profundo e de um reinício
+  que avisa os módulos; um reinício que não avisa, como o do servidor web, o da atualização DFU no
+  nRF52 ou o de uma falha, deixa a marca anterior). A marca vai no máximo até dez anos depois da compilação.
 - Esse teto não protege de toda data errada. Um GPS adiantado em menos de dez anos vira a marca e,
   depois de um corte de energia sem fonte confiável, a ponte fica em `Clock not set` e recusa os
   telefones com a hora certa. Para corrigir, basta conectar o aplicativo Meshtastic uma vez (ele
@@ -62,8 +63,14 @@ própria, telemetria externa da ponte ou execução de comandos recebidos por me
   escolher o de outro. Com dois apelidos iguais, nenhum recebe sem o rótulo que traz o começo do ID.
   Um apelido que começa com o de outro telefone (`bia oi` diante de `bia`) não recebe a resposta
   feita ao outro quando o outro escreveu àquele nó nos últimos 30 minutos, ainda que ele também
-  tenha escrito. Quem escreveu guarda o lugar na tabela nesse tempo, para que ninguém o empurre para
-  fora e tome o apelido dele; passados os 30 minutos, outro aparelho com o mesmo apelido pode tomá-lo.
+  tenha escrito. Quem escreveu guarda nesse tempo o lugar na tabela, para que ninguém o empurre para
+  fora e tome o apelido dele, e o próprio ID: nenhum aparelho o anuncia com outra chave e outro nome
+  para deixar sozinho um impostor com o apelido dele. A ponte guarda oito conversas; uma em curso não
+  cede o lugar à de outro telefone (com as oito em curso, a nova espera; cede só a mais antiga do
+  próprio telefone, quando ele já tem quatro). Passados os 30 minutos, outro aparelho com o mesmo
+  apelido pode tomar o lugar. Limite conhecido: quem tem várias identidades ocupa as oito conversas
+  e faz os outros esperarem até 30 minutos, negação de serviço que o orçamento comum das mensagens
+  diretas (cinco e depois uma a cada 3 minutos) já permitia.
   O rótulo com o começo do ID tem só dois bytes: quem achar um ID que comece igual (o que qualquer um
   consegue) e se anunciar com o mesmo apelido deixa os dois sem a mensagem pelo rótulo.
 - **Sem PIN (`No PIN`).** Nesse modo o serviço Meshtastic do rádio não exige criptografia nem
@@ -87,7 +94,7 @@ própria, telemetria externa da ponte ou execução de comandos recebidos por me
 | Reinício de gateway                         | Diário de 64 IDs/10 min em NVS, gravação antes de exportação                                                                                                                                        | Corte no ponto de gravação; erro NVS bloqueia; cheio, o ID mais antigo cede lugar                                                 |
 | Eco entre A/B/C                             | IDs canônicos, texto de outra ponte e texto `[MT ` nunca exportados, C não reexporta                                                                                                                | Duas pontes, redes sobrepostas e B+C; não existe garantia de entrega exatamente uma vez                                           |
 | Duas pontes B sobrepostas                   | Prova autenticada na presença; a de maior número de nó espera e retoma sozinha                                                                                                                      | Uma ponte invisível à outra pode escapar e duplicar texto; prova forjável na chave pública                                        |
-| Inundação e Sybil                           | Cotas por conexão e por remetente antes do cache, que cede o mais antigo; até 2 identidades diretas por conexão e 4 por número de conexão em 3 min (a mais nova de uma conexão anterior cede o lugar), à frente das repassadas; fila LoRa 8; orçamento | Um atacante com muitas conexões ocupa até 2 vagas por conexão; DoS permanece possível                                             |
+| Inundação e Sybil                           | Cotas por conexão e por remetente antes do cache, que cede o mais antigo; até 2 identidades diretas por conexão e 4 por número de conexão em 3 min (a mais nova de uma conexão anterior cede o lugar e guarda as chaves por 3 min), à frente das repassadas; fila LoRa 8; orçamento | Um atacante com muitas conexões ocupa até 2 vagas por conexão; DoS permanece possível                                             |
 | Respostas de pagamento                      | Uma resposta por pagamento (número e mensagem sem TTL) em 250 s; todas num orçamento (3 seguidas, depois 1 por minuto); recusa só direta, a nó de chave conhecida; atraso pede token assinado       | Partes inválidas ou pagamentos autoassinados contínuos no canal; partes avulsas geram até 2 pedidos cada, no tempo de ar da ponte |
 | Aplicativo Meshtastic sem lugar             | Um link guardado para o app contra telefones Bitchat (2 no ESP32, 1 no nRF52); só vínculo pareado com PIN conta como do dono; cheio, anúncio original                                               | Aparelho que conecta e nunca entra no Bitchat ocupa o link; três telefones Bitchat e o app                                        |
 | Mensagem de favorito ao dono lida por outro | Sem `@apelido`, só a resposta (`reply_id`) às duas últimas mensagens do telefone                                                                                                                    | Quem escreve `@apelido` escolhe a quem vai; o apelido não é verificado (ver acima)                                                |

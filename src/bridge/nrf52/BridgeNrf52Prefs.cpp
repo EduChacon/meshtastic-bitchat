@@ -213,13 +213,22 @@ size_t Preferences::putBytes(const char *key, const void *in, size_t size)
     if (!size || size > sizeof(entry->bytes))
         return 0;
     const bool same = entry->size == size && !memcmp(entry->bytes, in, size);
+    // A clock mark lower than the one before (a wrong time kept, corrected since): the bridge writes such a mark
+    // seldom (at most once in ten minutes, and before a restart), and it must reach the flash.
+    bool lowered = false;
+    if (!strcmp(key, "clock") && entry->size == sizeof(uint64_t) && size == sizeof(uint64_t)) {
+        uint64_t before = 0, after = 0;
+        memcpy(&before, entry->bytes, sizeof(before));
+        memcpy(&after, in, sizeof(after));
+        lowered = after < before;
+    }
     entry->size = uint8_t(size);
     memcpy(entry->bytes, in, size);
     if (same)
         return size;
     if (!strcmp(key, "clock")) {
-        // The hourly clock mark reaches the flash once a day, or with the next settings change.
-        if (clockWritten && Throttle::isWithinTimespanMs(clockWrittenAt, 86400000))
+        // The hourly clock mark reaches the flash once a day, or with the next settings change; a lower one at once.
+        if (!lowered && clockWritten && Throttle::isWithinTimespanMs(clockWrittenAt, 86400000))
             return size;
         clockWritten = true;
         clockWrittenAt = millis();

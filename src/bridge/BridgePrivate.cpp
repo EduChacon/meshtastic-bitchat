@@ -629,6 +629,35 @@ void BitchatBridgeModule::directToLoRa(PrivateSession &session, const Peer &peer
         say(line);
         return;
     }
+    // The node's replies to this message go back to this phone for half an hour. Each phone's conversation with a
+    // node is kept on its own: another phone writing to the same node does not erase it, nor do messages others send
+    // to other nodes. With all of them held, the phone's own oldest gives way once it holds half of them; otherwise
+    // it waits, as a conversation that went before another's would leave a phone with its name the only writer.
+    auto &conversations = runtime->privates->conversations;
+    Conversation *slot = nullptr, *ownOldest = nullptr;
+    size_t own = 0;
+    for (auto &entry : conversations)
+        if (entry.used && entry.peer == session.peer && Throttle::isWithinTimespanMsAt(entry.at, CONVERSATION_MS, now)) {
+            if (entry.node == best->num)
+                slot = &entry;
+            if (!ownOldest || int32_t(entry.at - ownOldest->at) < 0)
+                ownOldest = &entry;
+            ++own;
+        }
+    // The phone's message before this one to the same node may still get its reply.
+    const uint32_t earlier = slot ? slot->sent[0] : 0;
+    if (!slot)
+        for (auto &entry : conversations)
+            if (!entry.used || !Throttle::isWithinTimespanMsAt(entry.at, CONVERSATION_MS, now)) {
+                slot = &entry;
+                break;
+            }
+    if (!slot && own >= CONVERSATIONS / 2)
+        slot = ownOldest;
+    if (!slot) {
+        say("Aguarde: conversas pelo LoRa demais em aberto. / Please wait: too many LoRa conversations open.");
+        return;
+    }
     std::memcpy(line + head, body.data, body.size);
     const size_t size = size_t(head) + body.size;
     plainLine(line + head, body.size);
@@ -669,21 +698,6 @@ void BitchatBridgeModule::directToLoRa(PrivateSession &session, const Peer &peer
     const uint32_t sentId = packet->id;
     service->sendToMesh(packet, RX_SRC_LOCAL, true);
     ++submittedRadio;
-    // The node's replies to this message go back to this phone for half an hour. Each phone's conversation with a
-    // node is kept on its own: another phone writing to the same node does not erase it.
-    auto &conversations = runtime->privates->conversations;
-    Conversation *slot = nullptr;
-    for (auto &entry : conversations)
-        if (entry.used && entry.node == best->num && entry.peer == session.peer) {
-            slot = &entry;
-            break;
-        }
-    if (!slot)
-        for (auto &entry : conversations)
-            if (!slot || (slot->used && (!entry.used || int32_t(entry.at - slot->at) < 0)))
-                slot = &entry;
-    // The phone's message before this one to the same node may still get its reply.
-    const uint32_t earlier = slot->used && slot->node == best->num && slot->peer == session.peer ? slot->sent[0] : 0;
     *slot = {best->num, session.peer, now, true, {sentId, earlier}};
     keepWriters(now);
     snprintf(line, sizeof(line), "Enviado a %.*s pelo LoRa.", int(nameSize), name);
@@ -737,14 +751,18 @@ void BitchatBridgeModule::directFromLoRa(uint32_t from, Bytes text, bool pkiEncr
             if (!peer || peer->announcement.gateway || !peer->localAt)
                 continue;
             char label[LABEL_LIMIT + 8];
-            const size_t labelSize = peerLabel(*peer, label, sizeof(label));
+            bool labelMarked = false;
+            const size_t labelSize = peerLabel(*peer, label, sizeof(label), &labelMarked);
             const size_t nickSize = strnlen(peer->announcement.nickname.data(), peer->announcement.nickname.size());
             const bool shared = runtime->peers->nicknameShared(*peer);
             size_t size = 0;
-            if (startsWithName(rest, label, labelSize))
+            bool byMark = false;
+            if (startsWithName(rest, label, labelSize)) {
                 size = labelSize;
-            else if (startsWithName(rest, peer->announcement.nickname.data(), nickSize))
+                byMark = labelMarked;
+            } else if (startsWithName(rest, peer->announcement.nickname.data(), nickSize)) {
                 size = nickSize;
+            }
             if (!size)
                 continue;
             const bool hasWritten = wrote(peer->id);
@@ -753,9 +771,11 @@ void BitchatBridgeModule::directFromLoRa(uint32_t from, Bytes text, bool pkiEncr
                 bestSize = size;
                 target = peer->id;
                 bestWrote = hasWritten;
-                bestMarked = size == labelSize && labelSize != nickSize;
+                // Only the label with the start of the ID: a name the label only cleaned (brackets, colons,
+                // spaces at the end left out, cut short) is a name like any other.
+                bestMarked = byMark;
                 // A nickname two phones share names neither: the label with the start of the ID is needed.
-                tie = shared && size == nickSize && labelSize != nickSize;
+                tie = shared && !byMark;
             } else if (size == bestSize && peer->id != target) {
                 tie = true;
                 bestWrote = bestWrote || hasWritten;

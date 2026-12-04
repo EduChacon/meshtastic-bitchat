@@ -528,7 +528,8 @@ struct PrivatePhone {
     }
 };
 
-static void directFromLoRa(NodeNum from, const std::string &message, bool pki = true, uint32_t emoji = 0)
+// A direct message to this radio; replyTo is what the app's Reply puts in reply_id.
+static void directFromLoRa(NodeNum from, const std::string &message, bool pki = true, uint32_t emoji = 0, uint32_t replyTo = 0)
 {
     static uint32_t id = 9000;
     meshtastic_MeshPacket packet;
@@ -538,6 +539,7 @@ static void directFromLoRa(NodeNum from, const std::string &message, bool pki = 
     packet.channel = 0;
     packet.pki_encrypted = pki;
     packet.decoded.emoji = emoji;
+    packet.decoded.reply_id = replyTo;
     packet.decoded.payload.size = uint16_t(message.size());
     memcpy(packet.decoded.payload.bytes, message.data(), message.size());
     bridge->handleReceived(packet);
@@ -745,6 +747,7 @@ static void privateChat(const Phone &ana, const Phone &bia, const Phone &caio, c
     chatAna.read(delivered, said);
     CHECK(fakeRadio.size() == radioNow + 1 && lastDirect() && lastDirect()->to == 0x7777 && lastDirect()->channel == 0 &&
           lastDirect()->want_ack && lastDirect()->pki_encrypted && sentText(lastDirect()) == "[Bitchat ana] oi do bitchat");
+    const uint32_t firstToNode = lastDirect()->id;
     CHECK(said == std::vector<std::string>{"Enviado a Casa Norte pelo LoRa."});
     // The short name, with a colon; the second within 20 s is still allowed, the third is not.
     clear();
@@ -754,6 +757,7 @@ static void privateChat(const Phone &ana, const Phone &bia, const Phone &caio, c
     run(200);
     chatAna.read(delivered, said);
     CHECK(sentText(lastDirect()) == "[Bitchat ana] tudo bem?" && fakeRadio.size() == radioNow + 2);
+    const uint32_t secondToNode = lastDirect()->id;
     CHECK((said ==
            std::vector<std::string>{"Enviado a Casa Norte pelo LoRa.",
                                     "Aguarde um pouco: limite de mensagens pelo LoRa. / Please wait: LoRa message limit."}));
@@ -786,13 +790,24 @@ static void privateChat(const Phone &ana, const Phone &bia, const Phone &caio, c
     chatAna.message("D-4", "@Casa Norte linha um\nlinha dois");
     run(200);
     CHECK(sentText(lastDirect()) == "[Bitchat ana] linha um linha dois");
-    // The node answers by direct message: it comes to Ana's chat, and stays kept until Ana says she has it.
+    const uint32_t lastToNode = lastDirect()->id;
+    // The node's direct messages that do not reply to Ana's are the owner's own: a favourite writing to the owner is
+    // not read by whoever wrote to that node lately. A reply to Ana's oldest message, two messages back, is not hers
+    // either, nor is a reply to a message of the node's own.
     clear();
     run(15000);
     chatAna.message("P-1", "ponte");
     run(200);
     clear();
-    directFromLoRa(0x7777, "tudo certo\npor aqui");
+    directFromLoRa(0x7777, "so para o dono");
+    directFromLoRa(0x7777, "resposta antiga", true, 0, firstToNode);
+    directFromLoRa(0x7777, "outra conversa", true, 0, 4242);
+    run(200);
+    chatAna.read(delivered, said);
+    CHECK(said.empty());
+    // The node replies to Ana's message (Reply in the app): it comes to Ana's chat, and stays kept until Ana says she
+    // has it. A reply to her message before the last one comes as well.
+    directFromLoRa(0x7777, "tudo certo\npor aqui", true, 0, lastToNode);
     run(200);
     chatAna.read(delivered, said);
     CHECK(said == std::vector<std::string>{"[MT Casa Norte] tudo certo por aqui"});
@@ -817,10 +832,10 @@ static void privateChat(const Phone &ana, const Phone &bia, const Phone &caio, c
     // A retry of the same text is passed on once; a tapback, a message not encrypted to this node, and anything
     // from a node that is not a favourite are not passed on at all.
     clear();
-    directFromLoRa(0x7777, "de novo?");
-    directFromLoRa(0x7777, "de novo?");
-    directFromLoRa(0x7777, "\xf0\x9f\x91\x8d", true, 1);
-    directFromLoRa(0x7777, "sem PKI", false);
+    directFromLoRa(0x7777, "de novo?", true, 0, secondToNode);
+    directFromLoRa(0x7777, "de novo?", true, 0, secondToNode);
+    directFromLoRa(0x7777, "\xf0\x9f\x91\x8d", true, 1, lastToNode);
+    directFromLoRa(0x7777, "sem PKI", false, 0, lastToNode);
     directFromLoRa(0x7783, "@ana oi do estranho");
     run(200);
     chatAna.read(delivered, said);
@@ -832,7 +847,7 @@ static void privateChat(const Phone &ana, const Phone &bia, const Phone &caio, c
     // Ana walks away, her session still open on the bridge: the answer waits, and goes when she is back.
     clear();
     run(35000);
-    directFromLoRa(0x7777, "voltou?");
+    directFromLoRa(0x7777, "voltou?", true, 0, lastToNode);
     run(200);
     CHECK(chatAna.fromBridge(0x11).empty());
     ana.write(ana.announce());
@@ -847,7 +862,7 @@ static void privateChat(const Phone &ana, const Phone &bia, const Phone &caio, c
     run(31 * 60 * 1000);
     ana.write(ana.announce());
     run(300);
-    directFromLoRa(0x7777, "e agora?");
+    directFromLoRa(0x7777, "e agora?", true, 0, lastToNode);
     run(200);
     chatAna.read(delivered, said);
     CHECK(said.empty());
@@ -1010,6 +1025,36 @@ static void privateChat(const Phone &ana, const Phone &bia, const Phone &caio, c
                                             "dio em modo radioamador",
                                             0) == 0);
     owner.is_licensed = false;
+    // Caio writes to the node, then Bia. The node's next direct message, written to the owner, is not Bia's, nor are
+    // its replies to Ana's message and to Caio's (Bia now holds the node's conversation, so Caio's reply is lost to
+    // him too); its reply to Bia's own message is hers.
+    PrivatePhone chatCaio{caio, bridgeId};
+    chatCaio.open(160);
+    clear();
+    chatCaio.message("S-0", "@Casa Norte oi, sou o caio");
+    run(200);
+    const uint32_t caioToNode = lastDirect()->id;
+    CHECK(sentText(lastDirect()).rfind("[Bitchat caio", 0) == 0);
+    clear();
+    mailBia.message("S-1", "@Casa Norte oi, sou a bia");
+    run(200);
+    const uint32_t biaToNode = lastDirect()->id;
+    CHECK(sentText(lastDirect()).rfind("[Bitchat bia", 0) == 0 && biaToNode != caioToNode);
+    clear();
+    directFromLoRa(0x7777, "oi dono, tudo bem?");
+    directFromLoRa(0x7777, "para a ana", true, 0, lastToNode);
+    directFromLoRa(0x7777, "para o caio", true, 0, caioToNode);
+    run(200);
+    mailBia.read(delivered, said);
+    CHECK(said.empty());
+    chatCaio.read(delivered, said);
+    CHECK(said.empty());
+    directFromLoRa(0x7777, "oi bia", true, 0, biaToNode);
+    run(200);
+    mailBia.read(delivered, said);
+    CHECK(said == std::vector<std::string>{"[MT Casa Norte] oi bia"});
+    mailBia.delivered(mailBia.ids.back());
+    run(200);
     // Nothing of stage 2 reached the public chat.
     for (const auto &line : chat(ana.handle, &bridgeId))
         CHECK(line.find("Casa Norte") == std::string::npos && line.find("Bitchat ana") == std::string::npos);

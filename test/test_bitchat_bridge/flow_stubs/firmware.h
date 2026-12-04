@@ -29,6 +29,7 @@ struct meshtastic_MeshPacket {
             uint8_t bytes[233]{};
         } payload;
         uint32_t emoji = 0;
+        uint32_t reply_id = 0;
     } decoded;
     uint32_t id = 0;
     bool want_ack = false, via_mqtt = false, pki_encrypted = false;

@@ -786,11 +786,13 @@ void BitchatBridgeModule::answerApp()
             replyToApp(appPortuguese ? "[bridge] Não mudou: erro de memória." : "[bridge] Not changed: Storage error");
         else if (appPortuguese)
             replyToApp(value ? "[bridge] Mensagens privadas pelo LoRa ligadas: no chat privado com a ponte, @nome texto "
-                               "vai a esse nó, se for favorito do rádio, e a resposta volta ao telefone."
+                               "vai a esse nó favorito do rádio; a resposta volta ao telefone se o nó usar Responder ou "
+                               "@apelido."
                              : "[bridge] Mensagens privadas pelo LoRa desligadas.");
         else
             replyToApp(value ? "[bridge] Direct messages on: in the private chat with the bridge, @name text goes to "
-                               "that node if it is one of this radio's favourites, and the answer comes back to the phone."
+                               "that node if it is a favourite here; its answer comes back if it uses Reply or starts "
+                               "with @nickname."
                              : "[bridge] Direct messages off.");
         return;
     }
@@ -1944,7 +1946,7 @@ ProcessMessage BitchatBridgeModule::accept(const meshtastic_MeshPacket &packet)
     if (packet.to == nodeDB->getNodeNum() && packet.from != 0 && !isFromUs(&packet) &&
         packet.decoded.portnum == meshtastic_PortNum_TEXT_MESSAGE_APP) {
         if (settings.enabled && runtime && wasActive && identityReady && utc())
-            directFromLoRa(getFrom(&packet), payload, packet.pki_encrypted, packet.decoded.emoji != 0);
+            directFromLoRa(getFrom(&packet), payload, packet.pki_encrypted, packet.decoded.emoji != 0, packet.decoded.reply_id);
         return ProcessMessage::CONTINUE;
     }
     if (packet.to != NODENUM_BROADCAST)

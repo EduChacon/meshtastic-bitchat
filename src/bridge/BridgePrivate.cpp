@@ -33,7 +33,7 @@ static constexpr uint32_t HANDSHAKE_WAIT_MS = 20000;
 static constexpr uint32_t INITIATE_EVERY_MS = 60000;
 // Messages that do not open count against a session only when none has opened for this long.
 static constexpr uint32_t QUIET_BEFORE_RESET_MS = 10000;
-// Mail is kept a day; a node's answers go back to the phone that wrote to it for half an hour.
+// Mail is kept a day; a node's replies go back to the phone that wrote to it for half an hour.
 static constexpr uint32_t KEEP_DAY_MS = 24UL * 3600 * 1000;
 static constexpr uint32_t CONVERSATION_MS = 30UL * 60 * 1000;
 // A phone is here when it was heard, or announced itself on this radio, within this.
@@ -649,9 +649,10 @@ void BitchatBridgeModule::directToLoRa(PrivateSession &session, const Peer &peer
         return;
     }
     tokens -= router->bridgeAirtime(packet);
+    const uint32_t sentId = packet->id;
     service->sendToMesh(packet, RX_SRC_LOCAL, true);
     ++submittedRadio;
-    // The node's answers go back to this phone for half an hour.
+    // The node's replies to this message go back to this phone for half an hour.
     auto &conversations = runtime->privates->conversations;
     Conversation *slot = nullptr;
     for (auto &entry : conversations)
@@ -663,15 +664,18 @@ void BitchatBridgeModule::directToLoRa(PrivateSession &session, const Peer &peer
         for (auto &entry : conversations)
             if (!slot || (slot->used && (!entry.used || int32_t(entry.at - slot->at) < 0)))
                 slot = &entry;
-    *slot = {best->num, session.peer, now, true};
+    // The phone's message before this one to the same node may still get its reply; another phone's may not.
+    const uint32_t earlier = slot->used && slot->node == best->num && slot->peer == session.peer ? slot->sent[0] : 0;
+    *slot = {best->num, session.peer, now, true, {sentId, earlier}};
     snprintf(line, sizeof(line), "Enviado a %.*s pelo LoRa.", int(nameSize), name);
     say(line);
 }
 
 // Stage 2, from LoRa: a direct message to this node, from a favourite, encrypted to this node's key. "@nickname
-// text" goes to that Bitchat phone on this radio; otherwise to the phone that wrote to this node through the bridge
-// in the last half hour. The rest is the owner's own mail.
-void BitchatBridgeModule::directFromLoRa(uint32_t from, Bytes text, bool pkiEncrypted, bool tapback)
+// text" goes to that Bitchat phone on this radio; a reply (reply_id) to a message a phone sent the node through the
+// bridge in the last half hour goes to that phone. The rest is the owner's own mail: a favourite who writes to the
+// owner is never read by a stranger who wrote to the same node lately.
+void BitchatBridgeModule::directFromLoRa(uint32_t from, Bytes text, bool pkiEncrypted, bool tapback, uint32_t replyId)
 {
     if (!directMessages() || !pkiEncrypted || tapback || !text.size || !validUtf8(text))
         return;
@@ -717,9 +721,10 @@ void BitchatBridgeModule::directFromLoRa(uint32_t from, Bytes text, bool pkiEncr
         if (tie)
             return;
     }
-    if (!found && runtime->privates)
+    if (!found && replyId && runtime->privates)
         for (const auto &entry : runtime->privates->conversations)
-            if (entry.used && entry.node == from && Throttle::isWithinTimespanMsAt(entry.at, CONVERSATION_MS, now)) {
+            if (entry.used && entry.node == from && (entry.sent[0] == replyId || entry.sent[1] == replyId) &&
+                Throttle::isWithinTimespanMsAt(entry.at, CONVERSATION_MS, now)) {
                 target = entry.peer;
                 found = true;
             }

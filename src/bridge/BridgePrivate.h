@@ -64,12 +64,14 @@ struct RecentDirect {
     bool used = false;
 };
 
-// Which phone last wrote to a LoRa node through the bridge: that node's answers go back to it.
+// Which phone last wrote to a LoRa node through the bridge: that node's replies to those messages go back to it.
 struct Conversation {
     uint32_t node = 0;
     PeerId peer{};
     uint32_t at = 0;
     bool used = false;
+    // Packet IDs of the last two messages the phone sent the node, newest first: a reply names one in reply_id.
+    std::array<uint32_t, 2> sent{};
 };
 
 struct PrivateSessions {

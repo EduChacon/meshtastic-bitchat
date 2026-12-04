@@ -344,7 +344,7 @@ class BitchatBridgeModule : public MeshModule, private concurrency::OSThread
     bool sendNoise(uint8_t type, const bitchat::PeerId &to, bitchat::Bytes payload, uint16_t link);
     // Stage 2: "@name text" from a chat to a LoRa node, and a node's direct message back to a phone.
     void directToLoRa(bitchat::PrivateSession &session, const bitchat::Peer &peer, bitchat::Bytes text, uint32_t now);
-    void directFromLoRa(uint32_t from, bitchat::Bytes text, bool pkiEncrypted, bool tapback);
+    void directFromLoRa(uint32_t from, bitchat::Bytes text, bool pkiEncrypted, bool tapback, uint32_t replyId);
     // A text for a phone: kept until the phone says it was delivered, and sent now when the phone is here.
     void deliverToPhone(const bitchat::PeerId &peer, uint32_t from, const char *text, size_t size, uint32_t now);
     // The phone is here: heard in its chat or announcing itself on this radio within the last 30 s.

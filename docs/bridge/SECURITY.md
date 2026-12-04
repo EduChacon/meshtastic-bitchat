@@ -54,7 +54,8 @@ própria, telemetria externa da ponte ou execução de comandos recebidos por me
   ±120 s pode então voltar. O efeito: a ponte o repassa de novo pelo Bluetooth (os telefones
   descartam a cópia que já viram); um comando pode ser respondido outra vez (as respostas têm
   intervalo: 5 s, o socorro 5 min, o recado 10 min); um anúncio repetido renova a presença do
-  telefone e pode levar o link dele para o de quem repete, até o próximo anúncio do telefone. O
+  telefone e pode levar o link dele para o de quem repete, até o próximo anúncio do telefone (nesse
+  tempo, o telefone não escreve ao LoRa e recebe `Conecte o Bitchat direto…`). O
   diário em NVS continua impedindo segunda exportação ao LoRa, segundo envio pelo túnel e segundo
   transporte de pagamento. Recusar frames novos com o cache cheio pararia a ponte; por isso esse
   limite fica.
@@ -66,20 +67,34 @@ própria, telemetria externa da ponte ou execução de comandos recebidos por me
   feita ao outro quando o outro escreveu àquele nó nos últimos 30 minutos, ainda que ele também
   tenha escrito. Quem escreveu guarda nesse tempo o lugar na tabela, para que ninguém o empurre para
   fora e tome o apelido dele, e o próprio ID: nenhum aparelho o anuncia com outra chave e outro nome
-  para deixar sozinho um impostor com o apelido dele. Essas chaves são as do próprio telefone: só
-  escreve ao LoRa o telefone conectado direto à ponte cujo último anúncio chegou pela mesma conexão da
-  conversa privada, depois de ela abrir. A conversa prova o ID, não a chave de assinatura nem o
+  para deixar sozinho um impostor com o apelido dele. Em regra, essas chaves são as do próprio
+  telefone: só escreve ao LoRa o telefone conectado direto à ponte cujo último anúncio direto (TTL 7)
+  chegou pela mesma conexão da conversa privada, depois de ela abrir. A conversa prova o ID, não a chave de assinatura nem o
   apelido anunciados com ele; sem essa exigência, um aparelho que anunciasse antes o ID de um
   telefone, com chave e apelido seus, fazia a mensagem do telefone sair com o apelido do aparelho, e a
   conversa guardava as chaves do aparelho por 30 minutos, tirando do telefone o próprio ID. Um
-  telefone que a ponte só ouve por meio de outro não escreve ao LoRa. A ponte guarda oito conversas,
+  telefone que a ponte só ouve por meio de outro não escreve ao LoRa, salvo no limite abaixo. A
+  confirmação mostra o apelido com que a mensagem saiu. A ponte guarda oito conversas,
   no máximo quatro de cada telefone, e nenhuma em curso cede o lugar (com as oito em curso, ou com
   quatro do próprio telefone, a mensagem a um nó novo espera). Passados os 30 minutos, outro
   aparelho com o mesmo apelido pode tomar o lugar. Limite conhecido: duas identidades, que podem
   estar num só aparelho conectado à ponte, ocupam as oito conversas com mensagens a quatro favoritos
   e fazem os outros esperarem enquanto continuarem escrevendo (cerca de uma mensagem a cada 3 a 4
-  minutos basta), negação de serviço que o orçamento comum das mensagens diretas (cinco e depois uma
-  a cada 3 minutos) já permitia.
+  minutos basta) e até 30 minutos depois, negação de serviço que o orçamento comum das mensagens
+  diretas (cinco e depois uma a cada 3 minutos) já permitia.
+  Limite conhecido: o Bitchat assina o anúncio, mas não a contagem de saltos (TTL), e não assina as
+  mensagens privadas. Um aparelho conectado à ponte que anuncie primeiro o ID de um telefone, com
+  chave e apelido próprios, e depois repasse os pacotes desse telefone com TTL 7, faz a mensagem dele
+  ao LoRa sair com o apelido do aparelho. Para isso, precisa ficar no caminho entre o telefone e a
+  ponte; não lê a mensagem nem a resposta, cifradas para o telefone, e não muda o texto. A conversa
+  então prende o ID do telefone à chave do aparelho até 30 minutos depois da última mensagem: nesse
+  tempo, o telefone não escreve ao LoRa por esta ponte, os anúncios dele são recusados, o texto
+  público dele não passa por ela, e `@apelido` dele não chega a ninguém (o apelido do aparelho chega
+  ao telefone). A confirmação (`Enviado a <nome> pelo LoRa como [Bitchat <apelido>].`) mostra o
+  apelido usado, para que o telefone perceba. Mesmo sem isso, um aparelho que ocupa primeiro o ID de
+  um telefone e continua a anunciá-lo deixa o telefone sem escrever ao LoRa enquanto anunciar, e o
+  aviso pede ao telefone, já conectado, que conecte direto. A correção exige que o próprio Bitchat
+  ligue o apelido à conversa privada.
   O rótulo com o começo do ID tem só dois bytes: quem achar um ID que comece igual (o que qualquer um
   consegue) e se anunciar com o mesmo apelido deixa os dois sem a mensagem pelo rótulo.
 - **Sem PIN (`No PIN`).** Nesse modo o serviço Meshtastic do rádio não exige criptografia nem

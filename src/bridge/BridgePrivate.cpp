@@ -564,10 +564,12 @@ void BitchatBridgeModule::directToLoRa(PrivateSession &session, const Peer &peer
         say("Rádio em modo radioamador: sem mensagens privadas pelo LoRa. / Ham mode: no direct messages over LoRa.");
         return;
     }
-    // Only a phone connected here directly, whose latest announce came on this chat's own connection after it
-    // opened: the chat proves the ID, not the announce, and the table may hold another device's keys and name for
-    // that ID (one that announced it first, or over another link). The message goes out under that name, and the
-    // phone's conversation holds those keys against every other announce.
+    // Only a phone connected here directly, whose latest direct announce came on this chat's own connection after
+    // it opened: the chat proves the ID, not the announce, and the table may hold another device's keys and name
+    // for that ID (one that announced it first, or over another link). The message goes out under that name, and
+    // the phone's conversation holds those keys against every other announce. "Directly" is the TTL, which is not
+    // signed: a device that announced the ID first and passes on the phone's packets with TTL 7 still gets the
+    // message out under its own name (the answer below shows the name).
     const uint32_t opened = session.link == NO_LINK ? 0 : bleOpenedAt(session.link);
     if (!opened || peer.link != session.link || !peer.linkAt || uint32_t(now - peer.linkAt) > uint32_t(now - opened)) {
         say("Conecte o Bitchat direto a esta ponte e tente de novo em instantes. / Connect directly to this bridge and "
@@ -710,7 +712,10 @@ void BitchatBridgeModule::directToLoRa(PrivateSession &session, const Peer &peer
     ++submittedRadio;
     *slot = {best->num, session.peer, now, true, {sentId, earlier}};
     keepWriters(now);
-    snprintf(line, sizeof(line), "Enviado a %.*s pelo LoRa.", int(nameSize), name);
+    // The name it went out under, as the node sees it: the phone can tell when it is not its own (see the check
+    // above: a device in the phone's path can pass for it, the hops not being signed).
+    snprintf(line, sizeof(line), "Enviado a %.*s pelo LoRa como %s%.*s].", int(nameSize), name, DIRECT_PREFIX, int(labelSize),
+             label);
     say(line);
 }
 

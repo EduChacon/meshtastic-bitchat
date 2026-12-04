@@ -54,8 +54,9 @@ coincidir. No LoRa a mensagem sai como `[Bitchat apelido] texto`, com até 200 b
 cifrada com as chaves dos dois rádios (PKI). Pede confirmação, e o rádio a repete até ouvi-la, só
 quando um vizinho direto que repete foi ouvido nas últimas 2 horas; sozinho, o rádio a mandaria três
 vezes, fora da conta de tempo de ar da ponte. No modo econômico, nunca pede.
-Quebras de linha e caracteres de controle viram espaços. A ponte responde `Enviado a <nome> pelo LoRa.`
-quando entrega a mensagem ao firmware para envio; isso não confirma a chegada ao nó.
+Quebras de linha e caracteres de controle viram espaços. A ponte responde `Enviado a <nome> pelo LoRa
+como [Bitchat <apelido>].`, com o apelido com que a mensagem saiu, quando entrega a mensagem ao firmware
+para envio; isso não confirma a chegada ao nó.
 
 b) **Recusas,** sem nada no ar, em português e em inglês:
    - qualquer nome que não seja de um favorito, conhecido ou não, recebe a mesma resposta
@@ -65,11 +66,16 @@ b) **Recusas,** sem nada no ar, em português e em inglês:
    - favorito ainda sem chave pública (o firmware não manda mensagem direta sem ela);
    - texto vazio ou longo demais;
    - rádio em modo radioamador (nada vai cifrado nesse modo);
-   - telefone que não está conectado direto à ponte, ou cujo último anúncio não chegou pela mesma
-     conexão da conversa privada, depois de ela abrir (`Conecte o Bitchat direto a esta ponte e tente de
-     novo em instantes.`): a conversa privada prova o ID do telefone, mas não a chave de assinatura nem o
-     apelido anunciados com ele, que qualquer aparelho anuncia, e a mensagem sai com esse apelido. Um
-     telefone que a ponte só ouve por meio de outro não manda mensagem ao LoRa;
+   - telefone que não está conectado direto à ponte, ou cujo último anúncio direto (o que chega sem
+     passar por outro aparelho) não chegou pela mesma conexão da conversa privada, depois de ela abrir
+     (`Conecte o Bitchat direto a esta ponte e tente de novo em instantes.`): a conversa privada prova o
+     ID do telefone, mas não a chave de assinatura nem o apelido anunciados com ele, que qualquer
+     aparelho anuncia, e a mensagem sai com esse apelido. Um telefone que a ponte só ouve por meio de
+     outro não manda mensagem ao LoRa. A ponte só sabe que um pacote veio direto pela contagem de
+     saltos, que o Bitchat não assina (limite em [segurança](SECURITY.md)). Um telefone conectado direto
+     também recebe esse aviso logo depois de reconectar, até o anúncio seguinte (o Bitchat anuncia a
+     cada 15 a 40 s); quando uma cópia de um anúncio ou de uma mensagem dele chega por outro caminho
+     antes da original, até o anúncio seguinte; e enquanto outro aparelho ocupa o ID dele;
    - LoRa ocupado ou sem folga de tempo de ar;
    - limite: duas mensagens de cada telefone e depois uma a cada 20 s; para todos os telefones juntos,
      cinco e depois uma a cada 3 minutos;
@@ -90,8 +96,8 @@ o mesmo nome) em dois casos:
      (valem a forma com o começo do ID e a resposta do caso abaixo, a uma mensagem de um telefone cujo
      apelido cabe no texto). A ponte compara só os telefones da tabela dela: quem escreveu a um nó guarda,
      enquanto durar essa conversa (30 minutos), o lugar na tabela, mesmo calado, e o próprio ID (com a
-     chave e o apelido que ele mesmo anunciou pela conexão dele), que nenhum aparelho anuncia com outra
-     chave nesse tempo. A ponte guarda até oito conversas, no máximo quatro de cada telefone, e nenhuma
+     chave e o apelido anunciados pela conexão da conversa, que são os dele, salvo no limite descrito em
+     [segurança](SECURITY.md)), que nenhum aparelho anuncia com outra chave nesse tempo. A ponte guarda até oito conversas, no máximo quatro de cada telefone, e nenhuma
      em curso cede o lugar: com as oito em curso, ou com quatro do próprio telefone, a mensagem a um nó
      novo espera. Depois dos 30 minutos, outro telefone com o mesmo apelido pode tomar o lugar;
    - sem `@`, responde (`Responder` no aplicativo Meshtastic, que leva o número da mensagem

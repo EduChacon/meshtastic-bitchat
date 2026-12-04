@@ -654,7 +654,8 @@ void BitchatBridgeModule::closeWindows(uint32_t now)
     for (auto &entry : runtime->heard)
         if (entry.used && !Throttle::isWithinTimespanMsAt(entry.at, uint32_t(HISTORY_MS), now))
             entry = {};
-    // A phone heard on its own link keeps its keys for some minutes, and then not again 49.7 days on.
+    // A phone heard on its own link keeps its keys for some minutes, and the time of its latest announce there for a
+    // day (a phone connected all along still writes over LoRa); neither comes back 49.7 days on.
     if (runtime->peers)
         for (size_t i = 0; i < PeerTable::CAPACITY; ++i)
             if (Peer *peer = runtime->peers->slot(i)) {

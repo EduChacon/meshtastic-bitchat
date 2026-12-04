@@ -2205,6 +2205,47 @@ int main()
     CHECK(bridge->setPrefixOnly(false) && bridge->setEconomy(false));
     delete bridge;
 
+    // The time floor kept across restarts goes no further than ten years after the build: a trusted time decades
+    // ahead (a GPS fault) is kept only up to there, a lower trusted time lowers it again, and a floor past the limit
+    // read back at start is dropped, so the phones can still set the clock.
+    {
+        static constexpr uint64_t LIMIT = (uint64_t(BUILD_EPOCH) + 10ULL * 365 * 86400) * 1000;
+        const auto keptFloor = [] {
+            uint64_t kept = 0;
+            CHECK(Preferences::data.count("clock") && Preferences::data["clock"].size() == sizeof(kept));
+            memcpy(&kept, Preferences::data["clock"].data(), sizeof(kept));
+            return kept;
+        };
+        const uint32_t epoch = fakeEpoch;
+        bridge = new Bridge;
+        run(1000);
+        fakeEpoch += 40U * 365 * 86400;
+        run(3601000);
+        CHECK(nowUtc() > LIMIT && keptFloor() == LIMIT);
+        fakeEpoch = epoch;
+        run(3601000);
+        CHECK(keptFloor() <= nowUtc() && keptFloor() + 3700000 > nowUtc());
+        delete bridge;
+        const auto floor = Preferences::data["clock"];
+        const uint64_t past = LIMIT + 365ULL * 86400 * 1000;
+        memcpy(Preferences::data["clock"].data(), &past, sizeof(past));
+        lastSetFromPhoneNtpOrGps = false;
+        bridge = new Bridge;
+        Phone hora("hora", 202, 62);
+        hora.connect();
+        run(200);
+        hora.write(hora.announce());
+        run(200);
+        CHECK(std::string(bridge->status()) == "Ready: Bitchat + LoRa");
+        bleDisconnect(hora.handle);
+        run(200);
+        delete bridge;
+        lastSetFromPhoneNtpOrGps = true;
+        Preferences::data["clock"] = floor;
+        fakeRadio.clear();
+        fakeSent.clear();
+    }
+
     // Power was cut and the radio has no clock. No app is needed to recover: the first phone that
     // connects supplies the time, and both apps can find the radio while it waits.
     const uint64_t lastTrusted = nowUtc();

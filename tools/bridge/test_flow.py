@@ -39,6 +39,8 @@ with tempfile.TemporaryDirectory(prefix="bridge-flow-") as directory:
             "-Wextra",
             "-Wno-unused-parameter",
             "-DMESHTASTIC_ENABLE_BITCHAT=1",
+            # A build two months before the flow's clock, for the clock floor's limit.
+            "-DBUILD_EPOCH=1790000000",
             "-I" + str(directory),
             "-I" + str(tests / "flow_stubs"),
             "-I" + str(tests / "stubs"),

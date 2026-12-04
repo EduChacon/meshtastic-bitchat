@@ -27,6 +27,13 @@ static constexpr uint32_t STANDBY_CHECK_MS = 60000;
 static constexpr uint32_t STANDBY_REFUSED_MS = 30UL * 60 * 1000;
 static constexpr uint32_t RADIO_DEADLINE_MS = 120000;
 static constexpr uint32_t BUDGET_MS = 12000;
+// The clock floor kept across restarts goes no further than ten years after the build: a faulty trusted time (a GPS
+// decades ahead) must not keep every phone's time out until a good one comes back.
+#ifdef BUILD_EPOCH
+static constexpr uint64_t CLOCK_FLOOR_MAX = (uint64_t(BUILD_EPOCH) + 10ULL * 365 * 86400) * 1000;
+#else
+static constexpr uint64_t CLOCK_FLOOR_MAX = UINT64_MAX;
+#endif
 static constexpr uint32_t NOTE_EVERY_MS = 12UL * 3600 * 1000;
 static constexpr uint32_t SOS_EVERY_MS = 300000;
 static constexpr uint32_t NOTE_CHANGE_MS = 600000;
@@ -87,6 +94,9 @@ BitchatBridgeModule::BitchatBridgeModule() : MeshModule("bitchat"), OSThread("bi
     }
     if (storageReady && storage.isKey("clock") && storage.getBytesLength("clock") == sizeof(clockFloor))
         storage.getBytes("clock", &clockFloor, sizeof(clockFloor));
+    // A floor past the limit, kept by an earlier version from a faulty time, is dropped.
+    if (clockFloor > CLOCK_FLOOR_MAX)
+        clockFloor = 0;
 #ifdef BUILD_EPOCH
     clockFloor = std::max<uint64_t>(clockFloor, uint64_t(BUILD_EPOCH) * 1000);
 #endif
@@ -174,8 +184,9 @@ void BitchatBridgeModule::keepClock(uint32_t now)
                 : (!peerClockUtc || Throttle::isWithinTimespanMsAt(peerClockAt, 3600000, now)))
         return;
     if (trusted) {
-        // Only a trusted time raises the floor kept across restarts; a phone could otherwise lock the bridge in the future.
-        clockFloor = trusted;
+        // Only a trusted time moves the floor kept across restarts, up to the limit; a phone could otherwise lock the
+        // bridge in the future. A lower trusted time lowers it.
+        clockFloor = std::min(trusted, CLOCK_FLOOR_MAX);
         clockSaved = true;
         clockSavedAt = now;
         if (storageReady)

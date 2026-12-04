@@ -94,6 +94,8 @@ struct Preferences {
         return n;
     }
 };
+// As in BitchatBridgeModule.cpp built without BUILD_EPOCH (the flow test checks the limit itself).
+constexpr uint64_t CLOCK_FLOOR_MAX = UINT64_MAX;
 uint32_t millis()
 {
     return 1200;

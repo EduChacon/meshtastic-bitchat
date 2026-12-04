@@ -632,6 +632,7 @@ void BitchatBridgeModule::directToLoRa(PrivateSession &session, const Peer &peer
     std::memcpy(line + head, body.data, body.size);
     const size_t size = size_t(head) + body.size;
     plainLine(line + head, body.size);
+    uint32_t cost = 0;
     auto *packet =
         (airTime && airTime->isTxAllowedAirUtil() && airTime->isTxAllowedChannelUtil(true) && router->getQueueStatus().free >= 2)
             ? router->allocForSending()
@@ -644,10 +645,13 @@ void BitchatBridgeModule::directToLoRa(PrivateSession &session, const Peer &peer
         std::copy_n(reinterpret_cast<const uint8_t *>(line), size, packet->decoded.payload.bytes);
         // Encrypted to the node's key, never on the channel's.
         packet->pki_encrypted = true;
-        packet->want_ack = !settings.economy;
+        // Repeated by the radio until heard, as the bridge's chat text is, and on the same terms: only when a relaying
+        // neighbour was heard lately.
+        packet->want_ack = !settings.economy && packet->hop_limit > 0 && neighbourHeard();
         packet->priority = meshtastic_MeshPacket_Priority_DEFAULT;
         // The bridge's airtime budget, as for its other LoRa text.
-        if (router->bridgeAirtime(packet) > tokens) {
+        cost = router->bridgeAirtime(packet);
+        if (cost > tokens) {
             packetPool.release(packet);
             packet = nullptr;
         }
@@ -661,7 +665,7 @@ void BitchatBridgeModule::directToLoRa(PrivateSession &session, const Peer &peer
         say("Aguarde um pouco: limite de mensagens pelo LoRa. / Please wait: LoRa message limit.");
         return;
     }
-    tokens -= router->bridgeAirtime(packet);
+    tokens -= cost;
     const uint32_t sentId = packet->id;
     service->sendToMesh(packet, RX_SRC_LOCAL, true);
     ++submittedRadio;

@@ -323,6 +323,10 @@ class BitchatBridgeModule : public MeshModule, private concurrency::OSThread
     bool queueRadio(bitchat::Bytes payload, uint16_t port, uint8_t channel);
     void queueTunnel(bitchat::Bytes frame, const bitchat::Digest &id, bool persistent);
     void sendRadio();
+    // Whether a node one hop away that relays was heard lately. Only then does the bridge ask the radio to repeat its
+    // LoRa text until it is heard: a neighbour's relay ends the repeats, and with nobody around all three sends would go
+    // out, airtime the budget does not count.
+    bool neighbourHeard() const;
     void reject(bitchat::Result result);
     uint64_t utc() const;
     uint64_t trustedUtc() const;

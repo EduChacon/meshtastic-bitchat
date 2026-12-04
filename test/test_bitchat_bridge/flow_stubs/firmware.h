@@ -95,6 +95,11 @@ struct Channels {
 };
 inline Channels channels;
 constexpr int SEGMENT_CHANNELS = 8;
+enum meshtastic_Config_DeviceConfig_Role {
+    meshtastic_Config_DeviceConfig_Role_CLIENT = 0,
+    meshtastic_Config_DeviceConfig_Role_CLIENT_MUTE = 1,
+    meshtastic_Config_DeviceConfig_Role_ROUTER = 2,
+};
 struct meshtastic_NodeInfoLite {
     NodeNum num = 0;
     bool has_user = true;
@@ -105,6 +110,7 @@ struct meshtastic_NodeInfoLite {
             uint16_t size = 0;
             uint8_t bytes[32]{};
         } public_key;
+        meshtastic_Config_DeviceConfig_Role role = meshtastic_Config_DeviceConfig_Role_CLIENT;
     } user;
     float snr = 0;
     uint32_t last_heard = 0;
@@ -185,12 +191,15 @@ inline bool isFromUs(const meshtastic_MeshPacket *p)
     return p->from == 0 || p->from == nodeDB->getNodeNum();
 }
 inline unsigned fakeQueueFree = 8;
+// The configured hop limit, which the router puts on every packet it allocates.
+inline uint8_t fakeHopLimit = 3;
 struct Router {
     uint32_t nextId = 100;
     meshtastic_MeshPacket *allocForSending()
     {
         auto *packet = new meshtastic_MeshPacket;
         packet->from = nodeDB->getNodeNum();
+        packet->hop_limit = packet->hop_start = fakeHopLimit;
         packet->id = nextId++;
         return packet;
     }

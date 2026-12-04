@@ -2162,6 +2162,23 @@ ProcessMessage BitchatBridgeModule::accept(const meshtastic_MeshPacket &packet)
     return ProcessMessage::CONTINUE;
 }
 
+bool BitchatBridgeModule::neighbourHeard() const
+{
+    static constexpr uint32_t LATELY = 2 * 60 * 60;
+    for (size_t i = 0; i < nodeDB->getNumMeshNodes(); ++i) {
+        const auto *node = nodeDB->getMeshNodeByIndex(i);
+        if (!node || node->num == nodeDB->getNodeNum() || node->via_mqtt || !node->last_heard || !node->has_hops_away ||
+            node->hops_away != 0)
+            continue;
+        // A muted client never relays, so it gives no implicit acknowledgement.
+        if (node->has_user && node->user.role == meshtastic_Config_DeviceConfig_Role_CLIENT_MUTE)
+            continue;
+        if (sinceLastSeen(node) < LATELY)
+            return true;
+    }
+    return false;
+}
+
 void BitchatBridgeModule::sendRadio()
 {
     auto *item = runtime->radioQueue.front();
@@ -2194,8 +2211,10 @@ void BitchatBridgeModule::sendRadio()
     packet->decoded.portnum = static_cast<meshtastic_PortNum>(item->port);
     packet->decoded.payload.size = item->size;
     std::copy_n(item->payload.begin(), item->size, packet->decoded.payload.bytes);
-    // As with text typed in the Meshtastic app, the radio repeats chat text nobody was heard relaying.
-    packet->want_ack = item->port == meshtastic_PortNum_TEXT_MESSAGE_APP && !settings.economy;
+    // As with text typed in the Meshtastic app, the radio repeats chat text nobody was heard relaying, but only when a
+    // relaying neighbour was heard lately: alone, it would send each text three times (NUM_RELIABLE_RETX).
+    packet->want_ack =
+        item->port == meshtastic_PortNum_TEXT_MESSAGE_APP && !settings.economy && packet->hop_limit > 0 && neighbourHeard();
     // Chat text travels like text typed in the Meshtastic app; tunnel fragments yield to everything else.
     packet->priority = item->port == meshtastic_PortNum_TEXT_MESSAGE_APP ? meshtastic_MeshPacket_Priority_DEFAULT
                                                                          : meshtastic_MeshPacket_Priority_BACKGROUND;

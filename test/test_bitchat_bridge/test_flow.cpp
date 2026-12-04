@@ -761,8 +761,9 @@ static void privateChat(const Phone &ana, const Phone &bia, const Phone &caio, c
     chatAna.message("D-1", "@Casa Norte oi do bitchat");
     run(200);
     chatAna.read(delivered, said);
+    // No relaying neighbour heard yet, so the radio sends it once, without repeats.
     CHECK(fakeRadio.size() == radioNow + 1 && lastDirect() && lastDirect()->to == 0x7777 && lastDirect()->channel == 0 &&
-          lastDirect()->want_ack && lastDirect()->pki_encrypted && sentText(lastDirect()) == "[Bitchat ana] oi do bitchat");
+          !lastDirect()->want_ack && lastDirect()->pki_encrypted && sentText(lastDirect()) == "[Bitchat ana] oi do bitchat");
     const uint32_t firstToNode = lastDirect()->id;
     CHECK(said == std::vector<std::string>{"Enviado a Casa Norte pelo LoRa."});
     // The short name, with a colon; the second within 20 s is still allowed, the third is not.
@@ -1107,16 +1108,24 @@ static void privateChat(const Phone &ana, const Phone &bia, const Phone &caio, c
     // him too); its reply to Bia's own message is hers.
     PrivatePhone chatCaio{caio, bridgeId};
     chatCaio.open(160);
+    // Casa Norte is now a neighbour heard lately: the radio repeats Bia's message until it hears it relayed, not
+    // Caio's, sent with a hop limit of 0 that nobody would relay.
+    norte.has_hops_away = true;
+    norte.last_heard = getValidTime(RTCQualityDevice);
+    fakeHopLimit = 0;
     clear();
     chatCaio.message("S-0", "@Casa Norte oi, sou o caio");
     run(200);
     const uint32_t caioToNode = lastDirect()->id;
-    CHECK(sentText(lastDirect()).rfind("[Bitchat caio", 0) == 0);
+    CHECK(sentText(lastDirect()).rfind("[Bitchat caio", 0) == 0 && !lastDirect()->want_ack);
+    fakeHopLimit = 3;
     clear();
     mailBia.message("S-1", "@Casa Norte oi, sou a bia");
     run(200);
     const uint32_t biaToNode = lastDirect()->id;
-    CHECK(sentText(lastDirect()).rfind("[Bitchat bia", 0) == 0 && biaToNode != caioToNode);
+    CHECK(sentText(lastDirect()).rfind("[Bitchat bia", 0) == 0 && biaToNode != caioToNode && lastDirect()->want_ack);
+    norte.has_hops_away = false;
+    norte.last_heard = 0;
     clear();
     directFromLoRa(0x7777, "oi dono, tudo bem?");
     directFromLoRa(0x7777, "para a ana", true, 0, lastToNode);
@@ -1218,8 +1227,8 @@ int main()
     run(2000);
     CHECK(radio() == std::vector<std::string>{"ana: oi pessoal"});
     CHECK(fakeRadio[0].channel == 1 && fakeRadio[0].priority == meshtastic_MeshPacket_Priority_DEFAULT);
-    // Like text typed in the Meshtastic app: the radio repeats it when nobody is heard relaying.
-    CHECK(fakeRadio[0].to == NODENUM_BROADCAST && fakeRadio[0].want_ack);
+    // No relaying neighbour heard yet: sent once, not repeated by the radio (see the neighbour scene below).
+    CHECK(fakeRadio[0].to == NODENUM_BROADCAST && !fakeRadio[0].want_ack);
     CHECK(chat(bia.handle).size() == 1 && bridge->drops() == lostBefore);
 
     char details[128];
@@ -1294,6 +1303,48 @@ int main()
     run(3000);
     CHECK(radio() == std::vector<std::string>{"ana: oi bia: mentira"});
     fakeRadio.clear();
+    // Like text typed in the Meshtastic app, the radio repeats chat text until it hears it relayed, but only with a
+    // relaying neighbour heard lately: not for a muted client, a node heard over the internet, hours ago or further
+    // away, nor with a hop limit of 0 that nobody would relay.
+    {
+        auto &vizinho = fakeNodeDB.nodes[0x5151];
+        strcpy(vizinho.user.long_name, "Vizinho");
+        vizinho.has_hops_away = true;
+        const auto repeated = [&](const char *words) {
+            fakeRadio.clear();
+            ana.write(ana.say(words));
+            run(10000);
+            CHECK(radio() == std::vector<std::string>{std::string("ana: ") + words});
+            return !fakeRadio.empty() && fakeRadio[0].want_ack;
+        };
+        // This radio's own entry is no neighbour.
+        CHECK(!fakeNodeDB.nodes.count(fakeNodeDB.number));
+        auto &self = fakeNodeDB.nodes[fakeNodeDB.number];
+        self.has_hops_away = true;
+        self.last_heard = getValidTime(RTCQualityDevice);
+        CHECK(!repeated("so eu aqui"));
+        fakeNodeDB.nodes.erase(fakeNodeDB.number);
+        vizinho.last_heard = getValidTime(RTCQualityDevice) - 60;
+        CHECK(repeated("tem alguem perto?"));
+        vizinho.user.role = meshtastic_Config_DeviceConfig_Role_CLIENT_MUTE;
+        CHECK(!repeated("so um mudo"));
+        vizinho.user.role = meshtastic_Config_DeviceConfig_Role_CLIENT;
+        vizinho.via_mqtt = true;
+        CHECK(!repeated("pela internet"));
+        vizinho.via_mqtt = false;
+        vizinho.hops_away = 1;
+        CHECK(!repeated("um salto"));
+        vizinho.hops_away = 0;
+        vizinho.last_heard = getValidTime(RTCQualityDevice) - 3 * 3600;
+        CHECK(!repeated("faz tempo"));
+        vizinho.last_heard = getValidTime(RTCQualityDevice) - 60;
+        fakeHopLimit = 0;
+        CHECK(!repeated("sem saltos"));
+        fakeHopLimit = 3;
+        CHECK(repeated("de novo perto"));
+        fakeNodeDB.nodes.erase(0x5151);
+        fakeRadio.clear();
+    }
 
     // Optional mode for a busy mesh: only text typed with the prefix leaves by LoRa.
     fakeRadio.clear();

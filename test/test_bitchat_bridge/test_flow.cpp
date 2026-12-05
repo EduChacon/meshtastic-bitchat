@@ -102,6 +102,11 @@ struct Phone {
         everyone.fill(0xff);
         return packet(2, {reinterpret_cast<const uint8_t *>(message.data()), message.size()}, 7, &everyone);
     }
+    // Text written to one other phone: not public.
+    Frame sayTo(const std::string &message, const PeerId &to) const
+    {
+        return packet(2, {reinterpret_cast<const uint8_t *>(message.data()), message.size()}, 7, &to);
+    }
     // A long message as the app sends it, compressed (here as stored DEFLATE blocks, which any inflater reads).
     Frame sayCompressed(const std::string &message, size_t block = 1000, const PeerId *to = nullptr) const
     {
@@ -478,6 +483,8 @@ static void cashuTunnel(const Phone &ana, const Phone &bia, const PeerId &bridge
         Frame forgedPayment = lia.sayCompressed(locked), forgedAnnounce = lia.announce();
         forgedPayment.data[forgedPayment.size - 1] ^= 1;
         forgedAnnounce.data[forgedAnnounce.size - 1] ^= 1;
+        // (and one written to one other phone: not an announce to everyone)
+        const Frame liaToBia = lia.announce({}, 7, &bia.id);
         // Too old for the phones by now.
         run(185000);
         fakeRadio.clear();
@@ -490,6 +497,15 @@ static void cashuTunnel(const Phone &ana, const Phone &bia, const PeerId &bridge
             run(3000);
         }
         CHECK(payPackets().empty());
+        // Nor one whose announce was written to one other phone: a fresh payment would be refused for it.
+        {
+            PaySender toOne;
+            CHECK(toOne.start(0x2006, liaToBia.bytes(), liaPayment.bytes(), 0));
+            while (toOne.next(d))
+                payFrom(0x6262, d);
+            run(3000);
+            CHECK(payPackets().empty());
+        }
         PaySender s;
         CHECK(s.start(0x2010, liaAnnounce.bytes(), liaPayment.bytes(), 0));
         while (s.next(d))
@@ -593,6 +609,20 @@ static void cashuTunnel(const Phone &ana, const Phone &bia, const PeerId &bridge
         CHECK(parts.size() == 1 && parts[0].to == 0x4444);
         CHECK(readPayAnswer({parts[0].decoded.payload.bytes, parts[0].decoded.payload.size}, told) && told.kind == PayKind::Ack &&
               told.id == 0x3010 && told.outcome == PayOutcome::Invalid);
+    }
+    // A payment written to one phone is not for everyone near this radio: nothing shows.
+    {
+        Phone tio("tio", 132);
+        const Frame tioAnnounce = tio.announce(), tioPayment = tio.sayCompressed(locked, 1000, &bia.id);
+        fakeRadio.clear();
+        fakeSent.clear();
+        sendPayment(0x4444, 0x3020, tioAnnounce, tioPayment);
+        CHECK(chat(bia.handle, &bridgeId).empty());
+        for (const auto &frame : received(bia.handle)) {
+            Packet p;
+            CHECK(decode({frame.data(), frame.size()}, p) == Result::Ok && p.sender != tio.id);
+        }
+        fakeRadio.clear();
     }
     // All answers share one budget: a burst of payments, each signed by its payer, gets three answers, then one a
     // minute.
@@ -836,6 +866,16 @@ static void privateChat(const Phone &ana, const Phone &bia, const Phone &caio, c
     bia.write(bia.sayToAll("!ponte bateria"));
     run(200);
     CHECK(chat(bia.handle, &bridgeId).back() == "[bridge] Bateria: 3,92 V, cerca de 72%.");
+    // Written to one other phone, the command is not the public chat's: no answer. (Asked there at once, it is
+    // answered: the silence was not the spacing, five seconds between answers.)
+    run(6000);
+    clear();
+    bia.write(bia.sayTo("!ponte bateria", caio.id));
+    run(200);
+    CHECK(chat(bia.handle, &bridgeId).empty());
+    bia.write(bia.sayToAll("!ponte bateria"));
+    run(200);
+    CHECK(chat(bia.handle, &bridgeId) == std::vector<std::string>{"[bridge] Bateria: 3,92 V, cerca de 72%."});
 
     // Junk under Ana's ID while she is talking changes nothing.
     const auto junk = [&](int count) {
@@ -1987,6 +2027,18 @@ int main()
                talk.end());
     CHECK(talk == (std::vector<std::string>{"ana: vamos", "ana: agora", "ana: j\xc3\xa1"}));
     CHECK(bridge->drops() == lostBefore);
+    // Text written to one other phone is not public, and an announcement written to one other phone does not
+    // introduce its sender: neither reaches LoRa.
+    {
+        Phone uno("uno", 131);
+        fakeRadio.clear();
+        caio.write(uno.announce({}, 6, &bia.id), caio.handle);
+        run(200);
+        caio.write(uno.say("sem se anunciar a todos"), caio.handle);
+        caio.write(caio.sayTo("s\xc3\xb3 para a bia", bia.id));
+        run(5000);
+        CHECK(radio().empty());
+    }
 
     // Long text is split, never truncated; text for the tunnel or already imported is never exported. The app
     // compresses 100 bytes or more, so that is how long text arrives.
@@ -2067,9 +2119,16 @@ int main()
             fakeSent.clear();
             tunneled(tom.announce());
             run(1000);
+            // Written to one phone, it is not the tunnel's: no phone gets it.
+            tunneled(tom.sayTo("!bctun s\xc3\xb3 para a bia", bia.id));
+            run(1000);
             tunneled(tom.sayToAll("!bctun do outro lado"));
             run(2000);
             CHECK(chat(caio.handle, &tom.id) == std::vector<std::string>{"!bctun do outro lado"});
+            for (const auto *phone : {&ana, &bia, &caio}) {
+                const auto said = chat(phone->handle, &tom.id);
+                CHECK(std::find(said.begin(), said.end(), "!bctun s\xc3\xb3 para a bia") == said.end());
+            }
         }
         // With private traffic on, frames without a signature that name Ana, sent from Caio's link, go through the
         // tunnel on that link's share, not on Ana's: her signed text still goes to LoRa.
@@ -2791,6 +2850,12 @@ int main()
         const std::string from = "[MT R\xc3\xa1"
                                  "dio Sul] ";
         auto wire = syncRequest(crypto, {});
+        // To one other phone, the request is not this radio's to answer.
+        PeerId someoneElse;
+        someoneElse.fill(0x42);
+        eva.write(eva.packet(0x21, {wire.data(), wire.size()}, 0, &someoneElse));
+        run(600);
+        CHECK(chat(eva.handle, &bridgeId).empty());
         // (To the broadcast address: a request for everyone, answered as one with no recipient.)
         eva.write(eva.packet(0x21, {wire.data(), wire.size()}, 0, &everyone));
         run(600);

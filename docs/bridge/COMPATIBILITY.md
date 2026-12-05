@@ -5,45 +5,7 @@ As versões instaladas do Bitchat, Meshtastic e sistema operacional devem ser re
 cada ensaio, junto com modelo/revisão, antena, banda, frequência efetiva e preset dos rádios.
 Não há combinação física validada nesta release. Android 2.2.0 é uma referência adicional
 de fonte; não participou dos vetores oficiais, e os testes em computador montam o texto público
-como ele o monta (seção seguinte), sem ensaio de interoperabilidade.
-
-## Versões novas do Bitchat
-
-Na `1.0.0-beta.20`, a ponte foi conferida com o Bitchat 2.1.3 para iPhone e 2.2.0 para Android,
-pela leitura do código dos dois aplicativos e com mensagens montadas como eles as montam. **Nenhuma
-dessas versões foi ensaiada em aparelho.**
-
-a) **Texto público do Android (corrigido na `1.0.0-beta.20`).** O Android escreve o texto público
-para o endereço de todos (`FF FF FF FF FF FF FF FF`), e o iPhone o deixa sem destinatário. Até a
-`1.0.0-beta.19`, a ponte tratava o primeiro como mensagem a uma pessoa: o texto público, os comandos
-`!bridge`, o histórico, o túnel e os pagamentos Cashu que partiam de um Android não passavam. O
-destinatário continua dentro da parte assinada; só muda a decisão da ponte.
-
-b) **Filtro de spam.** Desde o Bitchat 2.1.1 para iPhone e o 2.2.0 para Android, o aplicativo oculta,
-sem avisar, as mensagens públicas de quem escreve depressa demais (depois de seis seguidas, uma a
-cada 10 segundos; até 1200 caracteres por minuto), repete o mesmo texto ou manda muitos links. O
-filtro vem ligado. Todo o texto que vem do LoRa chega ao celular assinado pela ponte, como se fosse
-de uma só pessoa; por isso, com o canal movimentado, ou quando a ponte entrega o histórico a quem
-chega, parte dessas mensagens pode não aparecer no celular, embora a ponte as tenha entregue. As
-mensagens privadas não passam pelo filtro. Para ver tudo, desligar o "filtro de spam" ("Spam
-Filter", no Android) na tela de informações do aplicativo. Espaçar esse texto na própria ponte fica
-para uma versão futura.
-
-c) **Android com T1000-E.** O Bitchat do Android não junta uma notificação Bluetooth que chega em
-pedaços, e o T1000-E (nRF52, ATT MTU 260) manda em pedaços todo quadro com mais de 257 bytes. Assim,
-as respostas privadas da ponte com mais de cerca de 149 bytes de texto, como a lista de palavras da
-conversa privada, não chegam a um celular Android. O iPhone junta os pedaços, e nos ESP32 o quadro
-cabe numa notificação.
-
-d) **iPhone 2.0.0 e 2.1.0.** Essas duas versões assinam mensagens de certos tamanhos de um modo que a
-ponte não confere, e a ponte recusa essas mensagens. O que a ponte manda chega normalmente. A 2.1.1 e
-as posteriores voltaram ao modo anterior; convém atualizar o aplicativo.
-
-e) **"Levada por um amigo".** Quando uma mensagem privada a outro celular fica sem confirmação, o
-Bitchat 2.1.3 para iPhone a entrega a um aparelho conectado, para que ele a leve até o destinatário.
-A ponte pode ser escolhida para isso, mas não leva essas mensagens. Nada se perde, porque o celular
-guarda a mensagem e a reenvia como antes; ele pode, porém, mostrá-la como "Levada por um amigo que
-talvez encontre o destinatário" sem que ninguém a leve.
+como ele o monta (seção "Versões novas do Bitchat", abaixo), sem ensaio de interoperabilidade.
 
 O cliente de referência contém anúncios, mensagens públicas, Noise, contatos, grupos/prekeys,
 sincronização/courier, mídia, recibos e voz, além de recursos Nostr/geográficos. A presença
@@ -75,6 +37,45 @@ Legenda: **HW** confirmado em hardware; **SIM** testado em host/simulação; **C
 | Boards/publicações            | Presente na fonte                | PREV/NT    | PREV limitado            | INC                    | INC na admissão inicial C      | NT                | NT                      | Sem conversão de tipo 0x23                      | Sem equivalente automático em texto stock                         |
 | Canais geográficos/Nostr      | Presente, usa serviços online    | NT         | Sem gateway online       | INC                    | INC                            | Fora do offline   | Fora do offline         | Função distinta da malha BLE                    | Sem fallback online; preferência Nearby não é consentimento LoRa  |
 | Posição/telemetria Meshtastic | Presente no Meshtastic           | NA         | NA                       | INC por política       | NA                             | Stock separado    | Stock separado          | Somente portas 1/256 no módulo                  | Não confundir recursos stock com dados exportados                 |
+
+## Versões novas do Bitchat
+
+Na `1.0.0-beta.20`, a ponte foi conferida com o Bitchat 2.1.3 para iPhone e 2.2.0 para Android,
+pela leitura do código dos dois aplicativos e com mensagens montadas como eles as montam. **Nenhuma
+dessas versões foi ensaiada em aparelho.**
+
+a) **Texto público do Android (corrigido na `1.0.0-beta.20`).** O Android escreve o texto público
+para o endereço de todos (`FF FF FF FF FF FF FF FF`), e o iPhone o deixa sem destinatário. Até a
+`1.0.0-beta.19`, a ponte tratava o primeiro como mensagem a uma pessoa: o texto público, os comandos
+`!bridge`, o histórico, o túnel e os pagamentos Cashu que partiam de um Android não passavam. O
+destinatário continua dentro da parte assinada; só muda a decisão da ponte.
+
+b) **Filtro de spam.** Desde o Bitchat 2.1.1 para iPhone e o 2.1.0 para Android, o aplicativo oculta,
+sem avisar, as mensagens públicas de quem escreve depressa demais (depois de seis seguidas, uma a
+cada 10 segundos; até 1200 caracteres por minuto), repete o mesmo texto ou manda muitos links. O
+filtro vem ligado. Todo o texto que vem do LoRa chega ao celular assinado pela ponte, como se fosse
+de uma só pessoa; por isso, com o canal movimentado, ou quando a ponte entrega o histórico a quem
+chega, parte dessas mensagens pode não aparecer no celular, embora a ponte as tenha entregue. As
+mensagens privadas não passam pelo filtro. Para ver tudo, desligar o "filtro de spam" na tela de
+informações do aplicativo. Espaçar esse texto na própria ponte fica
+para uma versão futura.
+
+c) **Android com T1000-E.** O Bitchat do Android não junta uma notificação Bluetooth que chega em
+pedaços, e o T1000-E (nRF52, ATT MTU 260) manda em pedaços todo quadro com mais de 257 bytes. Assim,
+as respostas privadas da ponte com mais de cerca de 165 bytes de texto, como a lista de palavras da
+conversa privada, não chegam a um celular Android. O iPhone junta os pedaços, e nos ESP32 o quadro
+cabe numa notificação.
+
+d) **iPhone 2.0.0 e 2.1.0.** Essas duas versões assinam mensagens de certos tamanhos de um modo que a
+ponte não confere, e a ponte recusa essas mensagens. O que a ponte manda chega normalmente. A 2.1.1 e
+as posteriores voltaram ao modo anterior; convém atualizar o aplicativo.
+
+e) **"Levada por um amigo".** Quando o destinatário de uma mensagem privada não está ao alcance
+imediato, ou na primeira mensagem, antes de a conversa cifrada abrir, o Bitchat para iPhone (desde o
+2.0.0) entrega uma cópia lacrada a um aparelho conectado, para que ele a leve até o destinatário.
+A ponte pode ser escolhida para isso, mas não leva essas mensagens. Nada se perde, porque o celular
+guarda a mensagem e a reenvia como antes; ele pode, porém, mostrá-la como "Levada por um amigo que
+talvez encontre o destinatário" sem que ninguém a leve.
 
 ## Aparelhos Meshtastic stock
 

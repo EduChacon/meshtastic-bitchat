@@ -38,7 +38,7 @@ segurança e de funcionamento, e a conferência com as versões novas do Bitchat
   250 s, mais que a janela de ±120 s, para que um frame datado à frente não volte depois. Limite
   conhecido: uma conexão só, no máximo da cota, enche o cache em cerca de 100 s, e um frame capturado
   ainda dentro da janela pode voltar; o diário em NVS segue impedindo segunda exportação ao LoRa
-  (efeitos na [segurança](SECURITY.md)).
+  (efeitos na [segurança](https://github.com/EduChacon/meshtastic-bitchat/blob/v1.0.0-beta.20/docs/bridge/SECURITY.md)).
 - **Cota de quem não assina:** um frame sem assinatura que só dá o ID de um telefone gasta a cota
   desse telefone na conexão pela qual chega. Quem o nomeia de outra conexão não gasta a cota da
   conexão do próprio telefone, e a mensagem privada verdadeira dele passa. O tráfego privado que
@@ -93,7 +93,7 @@ segurança e de funcionamento, e a conferência com as versões novas do Bitchat
   conexão Bluetooth assim que ele se anuncia, sem esperar que escreva na conversa.
 - **`@apelido` não é verificado:** com `@apelido`, a mensagem do favorito vai ao telefone com esse
   apelido entre os que já se anunciaram neste rádio. Qualquer aparelho que se anuncie escolhe o
-  próprio apelido, e pode escolher o de outro; agora isso está na [segurança](SECURITY.md). Com
+  próprio apelido, e pode escolher o de outro; agora isso está na [segurança](https://github.com/EduChacon/meshtastic-bitchat/blob/v1.0.0-beta.20/docs/bridge/SECURITY.md). Com
   dois apelidos iguais, vale só a forma com o começo do ID (`@apelido#xxxx`). Quando mais de um
   apelido cabe no começo da mensagem, vale o mais longo, salvo se um telefone de apelido mais curto
   escreveu ao nó nos últimos 30 minutos, ainda que o de apelido mais longo também tenha escrito: um
@@ -121,7 +121,7 @@ segurança e de funcionamento, e a conferência com as versões novas do Bitchat
   que fique no caminho de um telefone e repasse os pacotes dele com TTL 7 ainda faz a mensagem sair
   com o apelido do aparelho, pode receber a resposta escrita ao apelido verdadeiro do telefone, e o
   ID do telefone fica preso à chave do aparelho até 30 minutos depois da última mensagem
-  ([segurança](SECURITY.md)).
+  ([segurança](https://github.com/EduChacon/meshtastic-bitchat/blob/v1.0.0-beta.20/docs/bridge/SECURITY.md)).
 - **Português:** `!ponte` responde em português também a `on`, `off`, `local`, `lora`, `reset`, à
   recusa do canal público e ao estado, e `!ponte ajuda` lista os comandos. Na conversa privada, as
   palavras iguais nas duas línguas (`sos`, `radios`, `status`) seguem a língua usada antes.
@@ -143,7 +143,7 @@ segurança e de funcionamento, e a conferência com as versões novas do Bitchat
   regras de token de um pagamento em tempo; sem token, ou com um que a ponte recusaria em tempo,
   recebe a recusa e não o aviso de atraso. Limite conhecido: partes avulsas fazem a ponte pedir as
   que faltam, até duas vezes por pagamento incompleto, dentro da conta de tempo de ar dela
-  ([pagamentos](CASHU.md)).
+  ([pagamentos](https://github.com/EduChacon/meshtastic-bitchat/blob/v1.0.0-beta.20/docs/bridge/CASHU.md)).
 - **49,7 dias ligado:** depois que o `millis()` dá a volta, a espera da partida do LoRa, a recusa de
   provas de outra ponte e os intervalos do socorro, do recado e do teste de alcance não voltam. A
   lista de quem já recebeu o recado (12 h) e a de nomes ouvidos no LoRa (6 h) esquecem o que passou
@@ -161,11 +161,11 @@ segurança e de funcionamento, e a conferência com as versões novas do Bitchat
   por dia, como as outras; agora segue a regra dos dez minutos. O teto não protege de um GPS adiantado em menos de dez anos: com
   essa marca e sem fonte confiável, a ponte fica sem hora e recusa os telefones. Para sair disso,
   basta conectar o aplicativo Meshtastic uma vez, ou ter NTP ou GPS com a hora certa; um GPS errado
-  precisa ser desligado antes ([segurança](SECURITY.md)).
+  precisa ser desligado antes ([segurança](https://github.com/EduChacon/meshtastic-bitchat/blob/v1.0.0-beta.20/docs/bridge/SECURITY.md)).
 - **Recado antigo:** um recado gravado por uma versão anterior com quebras de linha é limpo ao
   ligar, como um recado novo.
 - **Sem PIN:** em `No PIN`, outro aparelho pode usar o serviço Meshtastic do rádio ao mesmo tempo que
-  o dono, porque a ponte continua anunciando; agora está na [segurança](SECURITY.md).
+  o dono, porque a ponte continua anunciando; agora está na [segurança](https://github.com/EduChacon/meshtastic-bitchat/blob/v1.0.0-beta.20/docs/bridge/SECURITY.md).
 - **Só simulado e compilado:** 12042 verificações do fluxo completo.
 
 **O que a `1.0.0-beta.19` muda em relação à `1.0.0-beta.18`:** correções de segurança de uma

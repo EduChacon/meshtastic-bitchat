@@ -1,16 +1,33 @@
-# Meshtastic ↔ Bitchat 1.0.0-beta.19
+# Meshtastic ↔ Bitchat 1.0.0-beta.20
 
 **Versão beta, com um aparelho relatado em funcionamento na versão anterior.** Em um Heltec V3
 com Bitchat iOS 1.8.0, a `1.0.0-beta.4` teve o telefone reconhecido (`Phones 1/1`, `People 2`)
 e texto nos dois sentidos (`LoRa out 2 in 1`); o relatório `!bridge` dessa sessão mostrou o
 caminho novo em uso: `path 9`, `in 230 out 59`, `wr 0`. É uma sessão em um aparelho, sem ensaio
-de duração. **As mudanças da `1.0.0-beta.5` à `1.0.0-beta.19` foram simuladas e compiladas, sem ensaio
+de duração. **As mudanças da `1.0.0-beta.5` à `1.0.0-beta.20` foram simuladas e compiladas, sem ensaio
 em aparelho.** Os outros nove alvos foram apenas compilados. Fazer backup privado antes de
 instalar. Não há garantia de risco zero.
 
-**O que a próxima beta muda em relação à `1.0.0-beta.19`:** correções de uma revisão geral de
-segurança e de funcionamento.
+**O que a `1.0.0-beta.20` muda em relação à `1.0.0-beta.19`:** correções de uma revisão geral de
+segurança e de funcionamento, e a conferência com as versões novas do Bitchat.
 
+- **Texto público do Android chega ao LoRa:** o Bitchat do Android escreve o texto público para o
+  endereço de todos (`FF FF FF FF FF FF FF FF`), e o do iPhone o deixa sem destinatário; a ponte só
+  reconhecia o segundo e tratava o primeiro como mensagem a uma pessoa. Assim, o texto público, os
+  comandos `!bridge`, o histórico, o túnel e os pagamentos Cashu que partiam de um Android não
+  passavam pela ponte. Agora os dois valem como públicos.
+- **Versões novas do Bitchat:** a ponte foi conferida com o Bitchat 2.1.3 para iPhone e 2.2.0 para
+  Android pela leitura do código dos dois aplicativos e com mensagens montadas como eles as montam,
+  **não em aparelho**. Limites achados (detalhes na [compatibilidade](COMPATIBILITY.md#versões-novas-do-bitchat)):
+  - **Filtro de spam** (iPhone 2.1.1 ou posterior, Android 2.2.0): o aplicativo oculta, sem avisar,
+    parte do texto que vem do LoRa quando o canal está movimentado ou quando a ponte entrega o
+    histórico. Para ver tudo, desligar o "filtro de spam" na tela de informações do aplicativo.
+  - **Android com T1000-E:** respostas privadas da ponte com mais de cerca de 149 bytes de texto
+    (a lista de palavras, por exemplo) não chegam ao celular.
+  - **iPhone 2.0.0 e 2.1.0:** parte das mensagens desses celulares falha na conferência da
+    assinatura; convém atualizar o aplicativo.
+  - **iPhone 2.1.3:** uma mensagem privada a outro celular pode aparecer como "Levada por um amigo
+    que talvez encontre o destinatário" sem que a ponte a leve.
 - **Cache cheio:** o cache de frames vistos recusava entradas novas quando cheio, e uma inscrição
   Bluetooth ligada e desligada em laço, ou cerca de dois frames sem assinatura por segundo, paravam
   o relé, a exportação, a importação e as conversas privadas. Agora o mais antigo cede lugar (512
@@ -147,7 +164,7 @@ segurança e de funcionamento.
   ligar, como um recado novo.
 - **Sem PIN:** em `No PIN`, outro aparelho pode usar o serviço Meshtastic do rádio ao mesmo tempo que
   o dono, porque a ponte continua anunciando; agora está na [segurança](SECURITY.md).
-- **Só simulado e compilado:** 11973 verificações do fluxo completo.
+- **Só simulado e compilado:** 11991 verificações do fluxo completo.
 
 **O que a `1.0.0-beta.19` muda em relação à `1.0.0-beta.18`:** correções de segurança de uma
 revisão geral, as mesmas da ponte MeshCore `bitchat1.2`.
@@ -338,7 +355,7 @@ Bitchat ([detalhes](https://github.com/EduChacon/meshtastic-bitchat/blob/v1.0.0-
   só aparecia na janela `Find Meshtastic app`, que depende de tela. **Isso muda o anúncio
   Bluetooth do Heltec V3 já ensaiado e não foi verificado em aparelho.**
 - **`!bridge` com a ponte desligada** passa a orientar o comando `!bridge on`.
-- **SenseCAP T1000-E, experimental.** O arquivo `EXPERIMENTAL-t1000-e-bitchat-1.0.0-beta.18.uf2`
+- **SenseCAP T1000-E, experimental.** O arquivo `EXPERIMENTAL-t1000-e-bitchat-<versão>.uf2`
   acompanha esta versão, à parte. Compila, mas **nunca foi ligado em aparelho**, não entra no
   ZIP de instalação nem nas verificações da versão, e grava-se por UF2, não pelo flasher. Antes
   de usar, ler [estado, riscos e roteiro](https://github.com/EduChacon/meshtastic-bitchat/blob/v1.0.0-beta.18/docs/bridge/T1000E.md).
@@ -397,14 +414,14 @@ recriado sempre que faltar; texto longo do Meshtastic entregue ao Bitchat em par
 - **Menu e tela de estado** em frases, com orientação do que fazer.
 - **Oito aparelhos novos**, todos ESP32-S3.
 
-[Mudanças, motivos, limites e evidência](https://github.com/EduChacon/meshtastic-bitchat/blob/v1.0.0-beta.18/docs/bridge/CHANGES.md).
+[Mudanças, motivos, limites e evidência](https://github.com/EduChacon/meshtastic-bitchat/blob/v1.0.0-beta.20/docs/bridge/CHANGES.md).
 
 **Atenção ao padrão novo:** qualquer pessoa que escreva no `#mesh` ao alcance da ponte tem o
 texto publicado no canal LoRa `Bitchat`, cuja chave é pública.
 
 ## Baixar para instalar
 
-Baixar **`meshtastic-bitchat-1.0.0-beta.18.zip`**. É um arquivo só, para todos os aparelhos. No
+Baixar **`meshtastic-bitchat-1.0.0-beta.20.zip`**. É um arquivo só, para todos os aparelhos. No
 [flasher oficial](https://flasher.meshtastic.org/), escolher a placa, carregar o ZIP e usar
 **Atualizar / Update**. Não usar **Apagar Flash e Instalar**. O flasher grava somente a
 aplicação da placa escolhida; escolher a placa errada pode impedir o boot. Nas placas com
@@ -418,14 +435,14 @@ Não há binário para T1000-E, RAK4631, T-Echo, T-Beam clássico, T-LoRa32, T3-
 Cardputer original nem para as variantes com interface colorida (`-tft`).
 
 O `technical-package` traz os pacotes por modelo, o verificador e o
-[roteiro opcional de backup](https://github.com/EduChacon/meshtastic-bitchat/blob/v1.0.0-beta.18/docs/bridge/WINDOWS_RECOVERY.md).
+[roteiro opcional de backup](https://github.com/EduChacon/meshtastic-bitchat/blob/v1.0.0-beta.20/docs/bridge/WINDOWS_RECOVERY.md).
 
 ## Usar
 
 A ponte sai configurada; os ajustes do menu são opcionais. Abrir o Bitchat perto do rádio e
 conversar no `#mesh`. O canal padrão é comum a todas as pontes ao alcance do LoRa; para um
 grupo fechado, escolher no menu um canal com chave própria. No rádio remoto com firmware original,
-adicionar somente o canal `Bitchat` com a [chave pública](https://github.com/EduChacon/meshtastic-bitchat/blob/v1.0.0-beta.18/docs/bridge/DEFAULTS.md). O texto do canal
+adicionar somente o canal `Bitchat` com a [chave pública](https://github.com/EduChacon/meshtastic-bitchat/blob/v1.0.0-beta.20/docs/bridge/DEFAULTS.md). O texto do canal
 aparece no `#mesh` como `[MT nome do nó] texto`. Para mudar o modo: `System → Bitchat bridge`.
 Em rádio sem tela valem os padrões automáticos.
 
@@ -437,13 +454,13 @@ malformadas, adaptador Bluetooth, memória, menu, padrões, inicialização, pac
 completo com três telefones e um rádio simulados. Nada disso equivale a ensaio com
 controlador Bluetooth, iOS ou rádio reais.
 
-`technical-package-1.0.0-beta.16.tar.gz` reúne fontes correspondentes, dependências,
+`technical-package-1.0.0-beta.20.tar.gz` reúne fontes correspondentes, dependências,
 licenças, símbolos, manifestos e resultados dos testes. Não é arquivo para o flasher.
 A base permanece Meshtastic 2.7.26.54e0d8d.
 
 ## English
 
-**Next beta, after `1.0.0-beta.19` (simulated and compiled, not tested on a device):** fixes from a general security and function review. A full frame cache no longer stops the bridge: the oldest entry gives way, the bridge's own frames stay out, each link and each sender has a share, the bridge signs its own announce at most every 5 s, and a frame is remembered for 250 s. An unsigned frame that only names a phone spends that phone's share on the link it came on, and private tunnel traffic has a share per link. One link at its full share can still push a fresh frame out of the cache within about 100 s, so it may come back (a known limit, see SECURITY.md). Long Bitchat text, which the app compresses from 100 bytes, now reaches LoRa in up to three parts. Line breaks, including U+0085, U+2028 and U+2029, become spaces both ways, in text and in every name the bridge writes; standby looks for the text with line breaks made spaces on both sides, so an older bridge's copy is found too. `[MC name]` text crosses as `MC name (poster)`. Only an announce a phone sends itself (TTL 7) on its own link marks it as nearby, at most two per link and four per link number within 3 minutes over reconnections (at four, the newest from an earlier connection gives way, so a phone that comes later is not kept out by them; the one that gives way keeps its keys for 3 minutes, as before, while it stays in the table: it loses its place ahead of relayed ones, and may leave a full table sooner), so relayed identities no longer crowd out phones (the `1.0.0-beta.19` note said phones nearby always had a place; relayed announces broke that). Only identities announced since the current connection opened count, as link numbers are reused. One Bluetooth link is kept from Bitchat phones for the Meshtastic app: they get two on ESP32, one on nRF52. Only a bond made with the PIN counts as the owner's (a Just Works bond does not), and a device that connects without joining Bitchat can still take that link. A node's direct message reaches a Bitchat phone only as a reply (`Reply`) to one of that phone's last two messages, or with its `@nickname` (not verified: any phone announced here picks its own; the longest nickname that fits wins, unless a phone with a shorter one wrote to that node in the last 30 minutes, even if the longer one wrote too; then only the ID label or a reply to a phone whose nickname fits reaches one; a phone that wrote keeps its place in the table and its ID, which no device can then announce under another key, for those 30 minutes, and each phone has its own conversation with a node; no conversation under way gives way, a phone holds at most four, and with all eight under way, or four of the phone's own, one with a new node waits: before, the oldest of all gave way, so messages from others to other nodes took the writer's place and ID, and once that ID was announced under another name, another identity with the writer's nickname was left alone with it and got its answers). Only a phone connected here directly, whose latest direct announce came on its private chat's own connection after it opened, writes to a LoRa node; the others are told to connect directly, a phone heard only through another no longer writes over LoRa, and the confirmation shows the nickname the message went out under. The chat proves the ID, not the signing key and nickname announced with it: a device that announced a phone's ID first, with a key and nickname of its own, had that phone's message go out under its nickname (and the phone's conversation then held its keys). Known limit: "direct" is the TTL, which Bitchat does not sign, so such a device on the phone's way here that passes on its packets with TTL 7 still does this, may get the answer written to the phone's real nickname, and the phone's ID stays with the device's key until 30 minutes after the last message (see SECURITY.md). Kept mail reaches a phone back on another link. `!ponte` answers in Portuguese throughout, and `!ponte ajuda` lists the commands. The radio is asked to repeat LoRa text only when a relaying neighbour was heard within 2 hours; junk payment parts get at most one direct refusal a minute, a payment too late for the phones is announced as late only when both of the payer's signatures check out and its token passes the same rules as a fresh one, all payment answers share one budget (three in a row, then one a minute), the same payment (number and message, whatever its TTL) is answered once in 250 s while the same message under another number is answered on its own, a refusal of parts broken on purpose around the real number and message is kept apart and none follows an answer, requests for missing parts stay outside that budget (junk parts make the bridge ask up to twice per open payment, within its airtime share: a known limit), and payment answers go ahead of text at most twice in a row. Timers, the note's delivery list, the names heard on LoRa and the IDs held for nearby phones survive the 49.7-day `millis()` wrap. The clock floor stops ten years after the build, and a lower trusted time replaces it at once (written at most once in ten minutes while it keeps stepping back, and before deep sleep or a restart that tells the modules, the firmware's usual path; one that does not, such as a restart from the web server, nRF52 DFU or a fault, or on ESP32 the timed deep sleep of the ROUTER and ROUTER_LATE roles, low battery included, leaves the earlier floor; on nRF52 a lower time was written at most once a day, and now follows the ten-minute rule); a GPS ahead by less than that still sets it, and the owner clears it by connecting the Meshtastic app once, or with NTP or a correct GPS (a wrong GPS must be turned off first; see SECURITY.md). A note kept by an older version is cleaned of line breaks on load. No-PIN mode is documented in SECURITY.md. 11973 end-to-end checks.
+**New in `1.0.0-beta.20` (simulated and compiled, not tested on a device):** fixes from a general security and function review, and a check against the new Bitchat versions. Public text from Bitchat for Android now reaches LoRa: Android writes public text to the broadcast address (`FF FF FF FF FF FF FF FF`), where the iPhone app leaves the recipient out, and the bridge took the former for a message to one person, so public text, `!bridge` commands, history, the tunnel and Cashu payments sent from an Android phone did not pass; both now count as public. The bridge was checked against Bitchat 2.1.3 for iPhone and 2.2.0 for Android by reading both apps' code and with messages built the way they build them, not on a device. Known limits found (details in COMPATIBILITY.md, in Portuguese): the apps' spam filter (iPhone 2.1.1 or later, Android 2.2.0), on by default, silently hides part of the LoRa text when the channel is busy or when the bridge hands over its history, so turn off "Spam Filter" in the app's info screen to see everything; with Android and a T1000-E bridge, private replies over about 149 bytes of text (the word list, for one) do not reach the phone; iPhone 2.0.0 and 2.1.0 sign some message sizes in a way the bridge does not check, so update the app; and iPhone 2.1.3 may show a private message to another phone as "Carried by a friend who may meet them" without the bridge carrying it. A full frame cache no longer stops the bridge: the oldest entry gives way, the bridge's own frames stay out, each link and each sender has a share, the bridge signs its own announce at most every 5 s, and a frame is remembered for 250 s. An unsigned frame that only names a phone spends that phone's share on the link it came on, and private tunnel traffic has a share per link. One link at its full share can still push a fresh frame out of the cache within about 100 s, so it may come back (a known limit, see SECURITY.md). Long Bitchat text, which the app compresses from 100 bytes, now reaches LoRa in up to three parts. Line breaks, including U+0085, U+2028 and U+2029, become spaces both ways, in text and in every name the bridge writes; standby looks for the text with line breaks made spaces on both sides, so an older bridge's copy is found too. `[MC name]` text crosses as `MC name (poster)`. Only an announce a phone sends itself (TTL 7) on its own link marks it as nearby, at most two per link and four per link number within 3 minutes over reconnections (at four, the newest from an earlier connection gives way, so a phone that comes later is not kept out by them; the one that gives way keeps its keys for 3 minutes, as before, while it stays in the table: it loses its place ahead of relayed ones, and may leave a full table sooner), so relayed identities no longer crowd out phones (the `1.0.0-beta.19` note said phones nearby always had a place; relayed announces broke that). Only identities announced since the current connection opened count, as link numbers are reused. One Bluetooth link is kept from Bitchat phones for the Meshtastic app: they get two on ESP32, one on nRF52. Only a bond made with the PIN counts as the owner's (a Just Works bond does not), and a device that connects without joining Bitchat can still take that link. A node's direct message reaches a Bitchat phone only as a reply (`Reply`) to one of that phone's last two messages, or with its `@nickname` (not verified: any phone announced here picks its own; the longest nickname that fits wins, unless a phone with a shorter one wrote to that node in the last 30 minutes, even if the longer one wrote too; then only the ID label or a reply to a phone whose nickname fits reaches one; a phone that wrote keeps its place in the table and its ID, which no device can then announce under another key, for those 30 minutes, and each phone has its own conversation with a node; no conversation under way gives way, a phone holds at most four, and with all eight under way, or four of the phone's own, one with a new node waits: before, the oldest of all gave way, so messages from others to other nodes took the writer's place and ID, and once that ID was announced under another name, another identity with the writer's nickname was left alone with it and got its answers). Only a phone connected here directly, whose latest direct announce came on its private chat's own connection after it opened, writes to a LoRa node; the others are told to connect directly, a phone heard only through another no longer writes over LoRa, and the confirmation shows the nickname the message went out under. The chat proves the ID, not the signing key and nickname announced with it: a device that announced a phone's ID first, with a key and nickname of its own, had that phone's message go out under its nickname (and the phone's conversation then held its keys). Known limit: "direct" is the TTL, which Bitchat does not sign, so such a device on the phone's way here that passes on its packets with TTL 7 still does this, may get the answer written to the phone's real nickname, and the phone's ID stays with the device's key until 30 minutes after the last message (see SECURITY.md). Kept mail reaches a phone back on another link. `!ponte` answers in Portuguese throughout, and `!ponte ajuda` lists the commands. The radio is asked to repeat LoRa text only when a relaying neighbour was heard within 2 hours; junk payment parts get at most one direct refusal a minute, a payment too late for the phones is announced as late only when both of the payer's signatures check out and its token passes the same rules as a fresh one, all payment answers share one budget (three in a row, then one a minute), the same payment (number and message, whatever its TTL) is answered once in 250 s while the same message under another number is answered on its own, a refusal of parts broken on purpose around the real number and message is kept apart and none follows an answer, requests for missing parts stay outside that budget (junk parts make the bridge ask up to twice per open payment, within its airtime share: a known limit), and payment answers go ahead of text at most twice in a row. Timers, the note's delivery list, the names heard on LoRa and the IDs held for nearby phones survive the 49.7-day `millis()` wrap. The clock floor stops ten years after the build, and a lower trusted time replaces it at once (written at most once in ten minutes while it keeps stepping back, and before deep sleep or a restart that tells the modules, the firmware's usual path; one that does not, such as a restart from the web server, nRF52 DFU or a fault, or on ESP32 the timed deep sleep of the ROUTER and ROUTER_LATE roles, low battery included, leaves the earlier floor; on nRF52 a lower time was written at most once a day, and now follows the ten-minute rule); a GPS ahead by less than that still sets it, and the owner clears it by connecting the Meshtastic app once, or with NTP or a correct GPS (a wrong GPS must be turned off first; see SECURITY.md). A note kept by an older version is cleaned of line breaks on load. No-PIN mode is documented in SECURITY.md. 11991 end-to-end checks.
 
 **One device reported working, on the previous version.** With `1.0.0-beta.4` on a Heltec V3 and Bitchat iOS 1.8.0, the operator reported the phone recognised (`Phones 1/1`, `People 2`) and text in both directions (`LoRa out 2 in 1`); the `!bridge` report of that session showed the new path in use (`path 9`, `in 230 out 59`, `wr 0`). It is one session on one device, with no endurance test. Versions up to `1.0.0-beta.3` did not exchange messages with the app: the phone connects and subscribes to the bridge service, but the bridge receives no write from it, with the Meshtastic app open or closed. The earlier `experimental.5` fails the same way on the same phone. The cause is not determined; the app only writes when iOS reports that the link accepts writes without response, and it has no other way to deliver data to a peripheral.
 
@@ -473,7 +490,7 @@ A base permanece Meshtastic 2.7.26.54e0d8d.
 
 **Added in `1.0.0-beta.6` (simulated and compiled, not tested on a device):** text that a [MeshCore–Bitchat bridge](https://github.com/EduChacon/Meshcore-Bitchat) brings to Bitchat (`[MC name] text`) is taken to the Meshtastic channel once, as `MC name: text`, when both bridges are within Bluetooth range of the same Bitchat phones; text that already crossed is marked and never crosses again; on by default, `!bridge link off` / `!bridge link on`.
 
-**Since `1.0.0-beta.4` (simulated and compiled, not tested on a device):** text commands for radios without a screen, accepted only from the Meshtastic app connected to the radio itself (`!bridge off`, `!bridge on`, `!bridge local`, `!bridge lora` on the channel where it is sent, `!bridge help`); the Meshtastic service and the radio's own name in the scan response of the bridge advertisement, so that app finds the radio without the screen menu (this changes the advertisement of the Heltec V3 already tried); and a separate, experimental `EXPERIMENTAL-t1000-e-bitchat-1.0.0-beta.18.uf2` for the SenseCAP T1000-E, which compiles but has never run on a device and is outside the release checks.
+**Since `1.0.0-beta.4` (simulated and compiled, not tested on a device):** text commands for radios without a screen, accepted only from the Meshtastic app connected to the radio itself (`!bridge off`, `!bridge on`, `!bridge local`, `!bridge lora` on the channel where it is sent, `!bridge help`); the Meshtastic service and the radio's own name in the scan response of the bridge advertisement, so that app finds the radio without the screen menu (this changes the advertisement of the Heltec V3 already tried); and a separate, experimental `EXPERIMENTAL-t1000-e-bitchat-<version>.uf2` for the SenseCAP T1000-E, which compiles but has never run on a device and is outside the release checks.
 
 **From `1.0.0-beta.3` to `1.0.0-beta.4`:** a second data path, in which the bridge looks for the Bitchat service the app itself publishes, over the same link, and subscribes to it, so the phone's packets arrive as notifications and the bridge's leave as whole-frame writes (the path in use in the session reported above); an MTU exchange requested on connect; notifications only to phones whose writes have arrived; LoRa text in parts of at most 96 bytes; per-link measurements in `!bridge`; `Phones talking/subscribed` on the screen; a real countdown for `Starting LoRa`. Correction: the 22-byte bridge marker was already present in `experimental.5`, not introduced in `1.0.0-beta` as the `1.0.0-beta.3` notes said.
 
@@ -487,8 +504,8 @@ long text is split in up to three parts; a radio without a trusted clock takes t
 the first Bitchat phone that connects (a nearby phone can push that clock ahead until a
 trusted source returns); plain-language menu and status; eight more ESP32-S3 devices.
 
-Download the single `meshtastic-bitchat-1.0.0-beta.18.zip`, select the board in the official flasher,
+Download the single `meshtastic-bitchat-1.0.0-beta.20.zip`, select the board in the official flasher,
 load the ZIP and use **Update**. Do not erase flash. The bridge comes configured; menu
 adjustments are optional. With the new default, anyone writing
 in `#mesh` within reach of the bridge has that text published on the public `Bitchat` LoRa
-channel. [Details in English](https://github.com/EduChacon/meshtastic-bitchat/blob/v1.0.0-beta.18/docs/bridge/CHANGES.md#english).
+channel. [Details in English](https://github.com/EduChacon/meshtastic-bitchat/blob/v1.0.0-beta.20/docs/bridge/CHANGES.md#english).

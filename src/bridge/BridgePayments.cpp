@@ -73,7 +73,7 @@ Bytes natural(Bytes frame, const Packet &packet)
 // the table refuses an old announce before its signature, and a payment answered as Late must be a signed one.
 bool signedByPayer(Crypto &crypto, Bytes announceFrame, const Packet &announced, Bytes messageFrame, const Packet &message)
 {
-    if (announced.directed() || announced.compressed() || announced.replay() || !announced.signedPacket() || message.replay() ||
+    if (announced.addressed() || announced.compressed() || announced.replay() || !announced.signedPacket() || message.replay() ||
         !message.signedPacket())
         return false;
     Announcement announcement;
@@ -429,7 +429,7 @@ PayOutcome BitchatBridgeModule::checkPayment(const PayHeard &heard, uint64_t &am
     const uint32_t now = millis();
     Packet announced, message;
     if (!heard.announce.size || decode(heard.announce, announced) != Result::Ok || announced.type != 1 ||
-        decode(heard.message, message) != Result::Ok || message.type != 2 || message.directed() ||
+        decode(heard.message, message) != Result::Ok || message.type != 2 || message.addressed() ||
         message.sender != announced.sender)
         return PayOutcome::Invalid;
     Peer *peer = nullptr;

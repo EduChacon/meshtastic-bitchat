@@ -69,18 +69,18 @@ struct Phone {
         crypto.hash({noisePublic.data(), noisePublic.size()}, hash);
         std::copy_n(hash.begin(), id.size(), id.begin());
     }
-    Frame packet(uint8_t type, Bytes payload, uint8_t ttl = 7) const
+    Frame packet(uint8_t type, Bytes payload, uint8_t ttl = 7, const PeerId *to = nullptr) const
     {
         Frame unsignedFrame, canonical, frame;
         stamp = forcedStamp ? forcedStamp : std::max(stamp + 1, nowUtc());
-        CHECK(encode(type, id, nullptr, stamp, ttl, payload, {}, unsignedFrame) == Result::Ok);
+        CHECK(encode(type, id, to, stamp, ttl, payload, {}, unsignedFrame) == Result::Ok);
         CHECK(signingBytes(unsignedFrame.bytes(), canonical) == Result::Ok);
         std::array<uint8_t, 64> signature;
         Ed25519::sign(signature.data(), signingKey.data(), signingPublic.data(), canonical.data.data(), canonical.size);
-        CHECK(encode(type, id, nullptr, stamp, ttl, payload, {signature.data(), signature.size()}, frame) == Result::Ok);
+        CHECK(encode(type, id, to, stamp, ttl, payload, {signature.data(), signature.size()}, frame) == Result::Ok);
         return frame;
     }
-    Frame announce(Bytes extra = {}, uint8_t ttl = 7) const
+    Frame announce(Bytes extra = {}, uint8_t ttl = 7, const PeerId *to = nullptr) const
     {
         std::vector<uint8_t> payload{1, uint8_t(nickname.size())};
         payload.insert(payload.end(), nickname.begin(), nickname.end());
@@ -89,14 +89,21 @@ struct Phone {
         payload.insert(payload.end(), {3, 32});
         payload.insert(payload.end(), signingPublic.begin(), signingPublic.end());
         payload.insert(payload.end(), extra.data, extra.data + extra.size);
-        return packet(1, {payload.data(), payload.size()}, ttl);
+        return packet(1, {payload.data(), payload.size()}, ttl, to);
     }
     Frame say(const std::string &message) const
     {
         return packet(2, {reinterpret_cast<const uint8_t *>(message.data()), message.size()});
     }
+    // Public text as the Android app writes it: to the broadcast address (all 0xFF), the recipient field present.
+    Frame sayToAll(const std::string &message) const
+    {
+        PeerId everyone;
+        everyone.fill(0xff);
+        return packet(2, {reinterpret_cast<const uint8_t *>(message.data()), message.size()}, 7, &everyone);
+    }
     // A long message as the app sends it, compressed (here as stored DEFLATE blocks, which any inflater reads).
-    Frame sayCompressed(const std::string &message, size_t block = 1000) const
+    Frame sayCompressed(const std::string &message, size_t block = 1000, const PeerId *to = nullptr) const
     {
         std::vector<uint8_t> payload{uint8_t(message.size() >> 8), uint8_t(message.size())};
         for (size_t at = 0; at < message.size();) {
@@ -108,12 +115,12 @@ struct Phone {
         }
         Frame unsignedFrame, canonical, frame;
         stamp = std::max(stamp + 1, nowUtc());
-        CHECK(encode(2, id, nullptr, stamp, 7, {payload.data(), payload.size()}, {}, unsignedFrame) == Result::Ok);
+        CHECK(encode(2, id, to, stamp, 7, {payload.data(), payload.size()}, {}, unsignedFrame) == Result::Ok);
         unsignedFrame.data[11] |= 4;
         CHECK(signingBytes(unsignedFrame.bytes(), canonical) == Result::Ok);
         std::array<uint8_t, 64> signature;
         Ed25519::sign(signature.data(), signingKey.data(), signingPublic.data(), canonical.data.data(), canonical.size);
-        CHECK(encode(2, id, nullptr, stamp, 7, {payload.data(), payload.size()}, {signature.data(), signature.size()}, frame) ==
+        CHECK(encode(2, id, to, stamp, 7, {payload.data(), payload.size()}, {signature.data(), signature.size()}, frame) ==
               Result::Ok);
         frame.data[11] |= 4;
         return frame;
@@ -262,7 +269,10 @@ static void cashuTunnel(const Phone &ana, const Phone &bia, const PeerId &bridge
     const Frame announce = ana.announce();
     ana.write(announce);
     run(200);
-    const Frame payment = ana.sayCompressed(locked);
+    // (Written as the Android app does, to the broadcast address.)
+    PeerId everyone;
+    everyone.fill(0xff);
+    const Frame payment = ana.sayCompressed(locked, 1000, &everyone);
     ana.write(payment);
     run(30000);
     CHECK(radio().empty());
@@ -350,7 +360,8 @@ static void cashuTunnel(const Phone &ana, const Phone &bia, const PeerId &bridge
     fakeSent.clear();
     fakeRadio.clear();
     fakeNodeDB.nodes[0x4444].user.public_key.size = 32;
-    const Frame ruiAnnounce = rui.announce(), ruiPayment = rui.sayCompressed(locked);
+    // (Android again: the payment to the broadcast address.)
+    const Frame ruiAnnounce = rui.announce(), ruiPayment = rui.sayCompressed(locked, 1000, &everyone);
     PaySender sender;
     CHECK(sender.start(0x55667788, ruiAnnounce.bytes(), ruiPayment.bytes(), 0));
     std::vector<PayDatagram> ruiParts;
@@ -461,7 +472,9 @@ static void cashuTunnel(const Phone &ana, const Phone &bia, const PeerId &bridge
     // to look old is junk as above: nothing to everyone, a refusal only to a node whose key this radio knows.
     {
         Phone lia("lia", 12);
-        const Frame liaAnnounce = lia.announce(), liaPayment = lia.sayCompressed(locked);
+        // (Both to the broadcast address: the Android app writes its payments so; no app sends an announce so, but
+        // it would be public all the same.)
+        const Frame liaAnnounce = lia.announce({}, 7, &everyone), liaPayment = lia.sayCompressed(locked, 1000, &everyone);
         Frame forgedPayment = lia.sayCompressed(locked), forgedAnnounce = lia.announce();
         forgedPayment.data[forgedPayment.size - 1] ^= 1;
         forgedAnnounce.data[forgedAnnounce.size - 1] ^= 1;
@@ -820,7 +833,7 @@ static void privateChat(const Phone &ana, const Phone &bia, const Phone &caio, c
     CHECK(said[1] == "Battery: 3.92 V, about 72%." && said[2].rfind("Radios: only in the radio's own app", 0) == 0);
     // The public chat's spacing is not touched: someone asking there right after is answered.
     clear();
-    bia.write(bia.say("!ponte bateria"));
+    bia.write(bia.sayToAll("!ponte bateria"));
     run(200);
     CHECK(chat(bia.handle, &bridgeId).back() == "[bridge] Bateria: 3,92 V, cerca de 72%.");
 
@@ -1905,8 +1918,11 @@ int main()
     // arrive or its own Bitchat service is found. These phones write, as an app whose writes work does.
     for (const auto *phone : {&ana, &bia, &caio})
         CHECK(received(phone->handle).empty());
+    // (Bia's to the broadcast address. The apps leave the field out of an announce, but it would be public all the same.)
+    PeerId everyone;
+    everyone.fill(0xff);
     for (const auto *phone : {&ana, &bia, &caio})
-        phone->write(phone->announce());
+        phone->write(phone == &bia ? bia.announce({}, 7, &everyone) : phone->announce());
     run(400);
     // Each phone then learns the bridge identity, besides the other phones relayed to it.
     PeerId bridgeId{};
@@ -1956,7 +1972,8 @@ int main()
 
     // A conversation: quick replies from everyone, the old prefix still accepted and hidden.
     fakeRadio.clear();
-    bia.write(bia.say("tudo bem?"));
+    // (Bia writes as the Android app does, to the broadcast address; Caio as the iPhone app, with no recipient.)
+    bia.write(bia.sayToAll("tudo bem?"));
     caio.write(caio.say("!lora cheguei"));
     ana.write(ana.say("vamos"));
     ana.write(ana.say("agora"));
@@ -2010,6 +2027,50 @@ int main()
         for (const auto &packet : fakeRadio)
             fragments += packet.decoded.portnum == meshtastic_PortNum_PRIVATE_APP && packet.channel == 2;
         CHECK(radio().empty() && fragments >= 1);
+        // From the other side: what a far bridge tunnels reaches the phones here, an Android phone's text (written
+        // to the broadcast address) as well.
+        {
+            Digest tunnelBinding, tunnelKey;
+            SHA256 sha;
+            static const char purpose[] = "meshtastic-bitchat/channel/v1";
+            sha.update(purpose, sizeof(purpose));
+            sha.update(tunnel.settings.name, strlen(tunnel.settings.name));
+            sha.update(tunnel.settings.psk.bytes, 32);
+            sha.finalize(tunnelBinding.data(), tunnelBinding.size());
+            static const char info[] = "meshtastic-bitchat/tunnel/v1";
+            hkdf<SHA256>(tunnelKey.data(), tunnelKey.size(), tunnel.settings.psk.bytes, 32, tunnelBinding.data(), 32, info,
+                         sizeof(info) - 1);
+            TunnelIdentity farBridge;
+            std::copy_n(tunnelBinding.begin(), farBridge.domain.size(), farBridge.domain.begin());
+            farBridge.origin = 0x0000cafe;
+            farBridge.boot = 1;
+            const auto tunneled = [&](const Frame &frame) {
+                static uint32_t packetId = 95000;
+                ++farBridge.sequence;
+                for (size_t i = 0; i * TUNNEL_CHUNK < frame.size; ++i) {
+                    std::array<uint8_t, TUNNEL_MAX_FRAGMENT> fragment;
+                    size_t length = 0;
+                    CHECK(encodeTunnelFragment(crypto, frame.bytes(), farBridge, tunnelKey.data(), uint8_t(i), fragment.data(),
+                                               fragment.size(), length) == Result::Ok);
+                    meshtastic_MeshPacket packet;
+                    packet.from = farBridge.origin;
+                    packet.to = NODENUM_BROADCAST;
+                    packet.id = ++packetId;
+                    packet.channel = 2;
+                    packet.decoded.portnum = meshtastic_PortNum_PRIVATE_APP;
+                    packet.decoded.payload.size = uint16_t(length);
+                    memcpy(packet.decoded.payload.bytes, fragment.data(), length);
+                    bridge->handleReceived(packet);
+                }
+            };
+            Phone tom("tom", 120);
+            fakeSent.clear();
+            tunneled(tom.announce());
+            run(1000);
+            tunneled(tom.sayToAll("!bctun do outro lado"));
+            run(2000);
+            CHECK(chat(caio.handle, &tom.id) == std::vector<std::string>{"!bctun do outro lado"});
+        }
         // With private traffic on, frames without a signature that name Ana, sent from Caio's link, go through the
         // tunnel on that link's share, not on Ana's: her signed text still goes to LoRa.
         CHECK(bridge->setPrivateTunnel(true));
@@ -2730,7 +2791,8 @@ int main()
         const std::string from = "[MT R\xc3\xa1"
                                  "dio Sul] ";
         auto wire = syncRequest(crypto, {});
-        eva.write(eva.packet(0x21, {wire.data(), wire.size()}, 0));
+        // (To the broadcast address: a request for everyone, answered as one with no recipient.)
+        eva.write(eva.packet(0x21, {wire.data(), wire.size()}, 0, &everyone));
         run(600);
         CHECK((chat(eva.handle, &bridgeId) == std::vector<std::string>{from + "quarta", from + "terceira", from + "segunda"}));
         const auto first = held();

@@ -65,7 +65,7 @@ host; **não há medição em aparelho que atribua a eles a instabilidade observ
 10. **Texto sem repetição no LoRa.** A ponte enviava com `want_ack` desligado. O texto digitado
     no aplicativo Meshtastic sai com `want_ack`, e o roteador repete até três vezes quando não
     ouve outro nó retransmitir. O texto da ponte passa a usar o mesmo mecanismo no perfil fixo;
-    com `Battery saver`, continua em transmissão única. Depois da `1.0.0-beta.19`, só quando um
+    com `Battery saver`, continua em transmissão única. A partir da `1.0.0-beta.20`, só quando um
     vizinho direto que repete foi ouvido nas últimas 2 horas: sozinho, o rádio mandaria cada texto
     três vezes, e a conta de tempo de ar da ponte só conta uma.
 
@@ -162,7 +162,7 @@ telefone Bitchat enquanto não houver fonte confiável (aplicativo Meshtastic, G
 
 - a hora vem do primeiro anúncio assinado e direto (TTL 7) recebido por Bluetooth;
 - nunca é aceita hora anterior à última hora confiável conhecida, gravada a cada hora, nem
-  anterior à data de compilação do firmware; depois da `1.0.0-beta.19`, essa marca vai no máximo
+  anterior à data de compilação do firmware; a partir da `1.0.0-beta.20`, essa marca vai no máximo
   até dez anos depois da compilação, e uma hora confiável menor a substitui e é gravada logo;
 - depois de definida, a hora só avança; anúncio mais antigo é ignorado;
 - quando uma fonte confiável reaparece, ela prevalece;
@@ -195,7 +195,7 @@ signature checks spent on relayed copies, one LoRa message per person per 30 s, 
 an identity table that refused new entries when full, `BACKGROUND` LoRa priority, a permanent
 block when two bridges met, and a stalled partial frame swallowing the next one. No device
 measurement attributes the field instability to these defects. Chat text now uses Meshtastic's
-own retransmission (`want_ack`) outside battery saver; after `1.0.0-beta.19`, only when a relaying
+own retransmission (`want_ack`) outside battery saver; from `1.0.0-beta.20`, only when a relaying
 direct neighbour was heard within 2 hours. After a power loss, a radio without a
 trusted time takes it from the first directly received signed Bitchat announcement, never
 before the last trusted time and only forward afterwards; a nearby phone can therefore push

@@ -1720,7 +1720,7 @@ void BitchatBridgeModule::answerSync(const Packet &packet, uint16_t source)
     static constexpr size_t BURST = 3;
     const uint32_t now = millis();
     SyncRequest request;
-    if (!runtime->history || source == NO_LINK || !utc() || (packet.directed() && packet.recipient != ownId) ||
+    if (!runtime->history || source == NO_LINK || !utc() || (packet.addressed() && packet.recipient != ownId) ||
         decodeSyncRequest(packet.payload, request) != Result::Ok)
         return;
     // One answer per phone every five seconds; the table keeps the phones that asked last.
@@ -1954,7 +1954,7 @@ bool BitchatBridgeModule::handleFrame(Bytes frame, uint16_t source, bool fromTun
     // A phone that arrives, announcing itself directly to this radio, is given the house note.
     if (packet.type == 1 && packet.ttl == 7 && note.text[0] && !peer->announcement.gateway)
         deliverNote(packet, source);
-    const bool publicMessage = packet.type == 2 && !packet.directed();
+    const bool publicMessage = packet.type == 2 && !packet.addressed();
     // The text as typed: the app compresses 100 bytes or more. Commands, prefixes, the standby check and the
     // export all read this, never the payload. Longer than three LoRa messages, it is not read at all.
     std::unique_ptr<std::array<uint8_t, PUBLIC_TEXT_LIMIT>> inflated;
@@ -2258,7 +2258,7 @@ ProcessMessage BitchatBridgeModule::accept(const meshtastic_MeshPacket &packet)
             Bytes innerText;
             if (decode(runtime->assembled.bytes(), inner) == Result::Ok &&
                 (inner.type == 1 ||
-                 (inner.type == 2 && !inner.directed() && messageText(inner, typed.data(), typed.size(), innerText) &&
+                 (inner.type == 2 && !inner.addressed() && messageText(inner, typed.data(), typed.size(), innerText) &&
                   startsWith(innerText, TUNNEL_PREFIX) && innerText.size <= TUNNEL_TEXT_LIMIT && validUtf8(innerText)) ||
                  (settings.privateTunnel && (inner.type == 0x10 || inner.type == 0x11 || inner.type == 0x25 ||
                                              inner.type == 0x24 || inner.type == 0x26 || inner.type == 0x27))))

@@ -376,6 +376,14 @@ no LoRa; telefone presente que mantém o próprio ID; telefones próximos à fre
 registros da hora corrigida. Versão
 `1.0.0-beta.19`. Não ligado em aparelho.
 
+Vigésimo sétimo passo. Nova revisão geral de segurança e de funcionamento, em comum com a ponte
+MeshCore `bitchat1.2.3` (cache de frames, cotas por conexão e por remetente, texto comprimido, quebras
+de linha, conversas com os nós do LoRa, hora e a volta do `millis()`), e conferência, pela leitura do
+código, com o Bitchat 2.1.3 para iPhone e 2.2.0 para Android: o texto público do Android, escrito para o
+endereço de todos, passa a valer como público; os limites achados estão na compatibilidade. Versão
+`1.0.0-beta.20`: 1011 verificações do núcleo, 8109 dos pagamentos, 223 do Noise e 11991 de fluxo.
+Não ligado em aparelho.
+
 ## Investigação de boot — 2026-11-13
 
 As instalações foram suspensas nos dois READMEs e nas pré-releases, preservando os arquivos

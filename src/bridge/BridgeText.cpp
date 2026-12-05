@@ -354,7 +354,7 @@ const char *guideLine(bool portuguese, bool forApp, GuideMode mode, size_t index
 Result publicTextForLoRa(const Packet &p, Bytes text, Bytes &body)
 {
     body = {};
-    if (p.type != 2 || p.directed() || !p.signedPacket() || p.replay() || startsWith(text, TUNNEL_PREFIX) ||
+    if (p.type != 2 || p.addressed() || !p.signedPacket() || p.replay() || startsWith(text, TUNNEL_PREFIX) ||
         startsWith(text, IMPORT_PREFIX) || startsWith(text, REPLY_PREFIX))
         return Result::Policy;
     body = text;
@@ -386,7 +386,7 @@ Result foreignTextForLoRa(const Packet &p, Bytes text, Bytes poster, char *label
     labelSize = 0;
     body = {};
     const size_t prefix = sizeof(FOREIGN_PREFIX) - 1, tag = sizeof(FOREIGN_TAG);
-    if (p.type != 2 || p.directed() || !p.signedPacket() || p.replay() || !startsWith(text, FOREIGN_PREFIX) ||
+    if (p.type != 2 || p.addressed() || !p.signedPacket() || p.replay() || !startsWith(text, FOREIGN_PREFIX) ||
         capacity < LABEL_LIMIT + 1)
         return Result::Policy;
     size_t close = prefix;

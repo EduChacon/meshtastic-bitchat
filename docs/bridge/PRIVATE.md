@@ -43,6 +43,12 @@ passar por um telefone. Por isso:
 e) **O túnel de laboratório não leva estas conversas:** pacotes endereçados à própria ponte nunca são
 repassados nem postos no túnel.
 
+f) **Android com o T1000-E:** o Bitchat do Android não junta uma resposta que o rádio manda em
+pedaços, e o T1000-E manda em pedaços toda resposta com mais de cerca de 149 bytes de texto, como a
+lista de palavras. Com um telefone Android, essas respostas não chegam; com o iPhone, ou numa ponte
+ESP32, chegam. Concluído pela leitura do código, não verificado em aparelho
+([compatibilidade](COMPATIBILITY.md#versões-novas-do-bitchat)).
+
 ## Mensagens privadas pelo LoRa
 
 Na conversa privada com a ponte:
